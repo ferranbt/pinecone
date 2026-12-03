@@ -62,6 +62,8 @@ struct InputLegacy<O: PineOutput + InputOutput> {
     group: String,
     #[arg(default = "")]
     tooltip: String,
+    #[arg(default = "")]
+    inline: String,
     #[arg(default = Value::Na)]
     options: Value<O>,
     #[arg(default = false)]
@@ -102,6 +104,9 @@ impl<O: PineOutput + InputOutput> InputLegacy<O> {
             min_val: self.minval,
             max_val: self.maxval,
             step: self.step,
+            tooltip: self.tooltip.clone(),
+            inline: self.inline.clone(),
+            options: super::options_list(&self.options),
         });
         Ok(effective)
     }

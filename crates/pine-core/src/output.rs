@@ -456,6 +456,13 @@ pub struct Input {
     pub min_val: Option<f64>,
     pub max_val: Option<f64>,
     pub step: Option<f64>,
+    /// The `tooltip` argument, empty when none.
+    pub tooltip: String,
+    /// The `inline` argument: inputs sharing one are shown on one row. Empty when none.
+    pub inline: String,
+    /// The values a user may pick from (`options`, or the built-in series of a
+    /// `source` input); empty when any value of the kind is allowed.
+    pub options: Vec<InputValue>,
 }
 
 /// Base trait for all output implementations

@@ -76,6 +76,39 @@ fn string_input<O: PineOutput>(
     value.clone()
 }
 
+/// An `options` list as input values, for a settings form; empty when there is none.
+fn options_list<O: PineOutput>(options: &Value<O>) -> Vec<InputValue> {
+    let Value::Array(list) = options else {
+        return Vec::new();
+    };
+    list.borrow()
+        .iter()
+        .filter_map(|v| match v {
+            Value::Int(n) => Some(InputValue::Int(*n)),
+            Value::Number(n) if n.fract() == 0.0 && n.abs() < 1e15 => {
+                Some(InputValue::Int(*n as i64))
+            }
+            Value::Number(n) => Some(InputValue::Float(*n)),
+            Value::Bool(b) => Some(InputValue::Bool(*b)),
+            Value::String(s) => Some(InputValue::Str(s.clone())),
+            Value::Color(c) => Some(InputValue::Color(c.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The built-in series a `source` input may be set to, as TradingView offers them.
+const SOURCES: [&str; 9] = [
+    "open", "high", "low", "close", "hl2", "hlc3", "ohlc4", "hlcc4", "volume",
+];
+
+fn source_options() -> Vec<InputValue> {
+    SOURCES
+        .iter()
+        .map(|s| InputValue::Str(s.to_string()))
+        .collect()
+}
+
 /// Every name the `input` namespace contributes, chosen by version: the v5/v6
 /// namespaced functions, or the v3/v4 overloaded `input()` plus its type
 /// constants.
@@ -104,6 +137,15 @@ struct InputInt<O: PineOutput + InputOutput> {
     group: String,
     #[arg(default = "")]
     tooltip: String,
+    #[arg(default = "")]
+    inline: String,
+    // Accepted so TradingView scripts compile; they only shape its settings dialog.
+    #[allow(dead_code)]
+    #[arg(default = false)]
+    confirm: bool,
+    #[allow(dead_code)]
+    #[arg(default = "")]
+    display: String,
     #[arg(default = Value::Na)]
     options: Value<O>,
 }
@@ -121,6 +163,9 @@ impl<O: PineOutput + InputOutput> InputInt<O> {
             min_val: self.minval,
             max_val: self.maxval,
             step: self.step,
+            tooltip: self.tooltip.clone(),
+            inline: self.inline.clone(),
+            options: options_list(&self.options),
         });
         Ok(Value::Number(value))
     }
@@ -143,6 +188,15 @@ struct InputFloat<O: PineOutput + InputOutput> {
     group: String,
     #[arg(default = "")]
     tooltip: String,
+    #[arg(default = "")]
+    inline: String,
+    // Accepted so TradingView scripts compile; they only shape its settings dialog.
+    #[allow(dead_code)]
+    #[arg(default = false)]
+    confirm: bool,
+    #[allow(dead_code)]
+    #[arg(default = "")]
+    display: String,
     #[arg(default = Value::Na)]
     options: Value<O>,
 }
@@ -160,6 +214,9 @@ impl<O: PineOutput + InputOutput> InputFloat<O> {
             min_val: self.minval,
             max_val: self.maxval,
             step: self.step,
+            tooltip: self.tooltip.clone(),
+            inline: self.inline.clone(),
+            options: options_list(&self.options),
         });
         Ok(Value::Number(value))
     }
@@ -176,6 +233,15 @@ struct InputBool {
     group: String,
     #[arg(default = "")]
     tooltip: String,
+    #[arg(default = "")]
+    inline: String,
+    // Accepted so TradingView scripts compile; they only shape its settings dialog.
+    #[allow(dead_code)]
+    #[arg(default = false)]
+    confirm: bool,
+    #[allow(dead_code)]
+    #[arg(default = "")]
+    display: String,
 }
 
 impl InputBool {
@@ -194,6 +260,9 @@ impl InputBool {
             min_val: None,
             max_val: None,
             step: None,
+            tooltip: self.tooltip.clone(),
+            inline: self.inline.clone(),
+            options: Vec::new(),
         });
         Ok(Value::Bool(value))
     }
@@ -210,6 +279,15 @@ struct InputString<O: PineOutput + InputOutput> {
     group: String,
     #[arg(default = "")]
     tooltip: String,
+    #[arg(default = "")]
+    inline: String,
+    // Accepted so TradingView scripts compile; they only shape its settings dialog.
+    #[allow(dead_code)]
+    #[arg(default = false)]
+    confirm: bool,
+    #[allow(dead_code)]
+    #[arg(default = "")]
+    display: String,
     #[arg(default = Value::Na)]
     options: Value<O>,
 }
@@ -227,6 +305,9 @@ impl<O: PineOutput + InputOutput> InputString<O> {
             min_val: None,
             max_val: None,
             step: None,
+            tooltip: self.tooltip.clone(),
+            inline: self.inline.clone(),
+            options: options_list(&self.options),
         });
         Ok(Value::String(value))
     }
@@ -243,6 +324,15 @@ struct InputSession<O: PineOutput + InputOutput> {
     group: String,
     #[arg(default = "")]
     tooltip: String,
+    #[arg(default = "")]
+    inline: String,
+    // Accepted so TradingView scripts compile; they only shape its settings dialog.
+    #[allow(dead_code)]
+    #[arg(default = false)]
+    confirm: bool,
+    #[allow(dead_code)]
+    #[arg(default = "")]
+    display: String,
     #[arg(default = Value::Na)]
     options: Value<O>,
 }
@@ -260,6 +350,9 @@ impl<O: PineOutput + InputOutput> InputSession<O> {
             min_val: None,
             max_val: None,
             step: None,
+            tooltip: self.tooltip.clone(),
+            inline: self.inline.clone(),
+            options: options_list(&self.options),
         });
         Ok(Value::String(value))
     }
@@ -276,6 +369,15 @@ struct InputColor {
     group: String,
     #[arg(default = "")]
     tooltip: String,
+    #[arg(default = "")]
+    inline: String,
+    // Accepted so TradingView scripts compile; they only shape its settings dialog.
+    #[allow(dead_code)]
+    #[arg(default = false)]
+    confirm: bool,
+    #[allow(dead_code)]
+    #[arg(default = "")]
+    display: String,
 }
 
 impl InputColor {
@@ -283,18 +385,28 @@ impl InputColor {
         &self,
         ctx: &mut Interpreter<O>,
     ) -> Result<Value<O>, RuntimeError> {
-        let _ = &self.tooltip;
+        // A host override: a color, or `#rrggbb` / `#rrggbbaa`.
+        let value = match ctx.input(&self.title) {
+            Some(InputValue::Color(c)) => c.clone(),
+            Some(InputValue::Str(hex)) => {
+                pine_interpreter::hex_color(hex).unwrap_or_else(|| self.defval.clone())
+            }
+            _ => self.defval.clone(),
+        };
         ctx.output.add_input(Input {
             kind: "color".to_string(),
             title: self.title.clone(),
             group: self.group.clone(),
             default: InputValue::Color(self.defval.clone()),
-            value: InputValue::Color(self.defval.clone()),
+            value: InputValue::Color(value.clone()),
             min_val: None,
             max_val: None,
             step: None,
+            tooltip: self.tooltip.clone(),
+            inline: self.inline.clone(),
+            options: Vec::new(),
         });
-        Ok(Value::Color(self.defval.clone()))
+        Ok(Value::Color(value))
     }
 }
 
@@ -309,6 +421,15 @@ struct InputTime {
     group: String,
     #[arg(default = "")]
     tooltip: String,
+    #[arg(default = "")]
+    inline: String,
+    // Accepted so TradingView scripts compile; they only shape its settings dialog.
+    #[allow(dead_code)]
+    #[arg(default = false)]
+    confirm: bool,
+    #[allow(dead_code)]
+    #[arg(default = "")]
+    display: String,
 }
 
 impl InputTime {
@@ -327,6 +448,9 @@ impl InputTime {
             min_val: None,
             max_val: None,
             step: None,
+            tooltip: self.tooltip.clone(),
+            inline: self.inline.clone(),
+            options: Vec::new(),
         });
         Ok(Value::Number(value))
     }
@@ -343,6 +467,15 @@ struct InputSource<O: PineOutput + InputOutput> {
     group: String,
     #[arg(default = "")]
     tooltip: String,
+    #[arg(default = "")]
+    inline: String,
+    // Accepted so TradingView scripts compile; they only shape its settings dialog.
+    #[allow(dead_code)]
+    #[arg(default = false)]
+    confirm: bool,
+    #[allow(dead_code)]
+    #[arg(default = "")]
+    display: String,
 }
 
 impl<O: PineOutput + InputOutput> InputSource<O> {
@@ -353,17 +486,27 @@ impl<O: PineOutput + InputOutput> InputSource<O> {
             Value::Series(series) => series.id.clone(),
             _ => "source".to_string(),
         };
+        // A host may pick another built-in series by name.
+        let picked = match ctx.input(&self.title) {
+            Some(InputValue::Str(name)) if SOURCES.contains(&name.as_str()) => {
+                ctx.get_variable(name).cloned().map(|v| (name.clone(), v))
+            }
+            _ => None,
+        };
         ctx.output.add_input(Input {
             kind: "source".to_string(),
             title: self.title.clone(),
             group: self.group.clone(),
             default: InputValue::Str(series_id.clone()),
-            value: InputValue::Str(series_id),
+            value: InputValue::Str(picked.as_ref().map_or(series_id, |(name, _)| name.clone())),
             min_val: None,
             max_val: None,
             step: None,
+            tooltip: self.tooltip.clone(),
+            inline: self.inline.clone(),
+            options: source_options(),
         });
-        Ok(self.defval.clone())
+        Ok(picked.map_or_else(|| self.defval.clone(), |(_, v)| v))
     }
 }
 
@@ -378,6 +521,15 @@ struct InputPrice<O: PineOutput + InputOutput> {
     group: String,
     #[arg(default = "")]
     tooltip: String,
+    #[arg(default = "")]
+    inline: String,
+    // Accepted so TradingView scripts compile; they only shape its settings dialog.
+    #[allow(dead_code)]
+    #[arg(default = false)]
+    confirm: bool,
+    #[allow(dead_code)]
+    #[arg(default = "")]
+    display: String,
     #[arg(default = Value::Na)]
     options: Value<O>,
 }
@@ -395,6 +547,9 @@ impl<O: PineOutput + InputOutput> InputPrice<O> {
             min_val: None,
             max_val: None,
             step: None,
+            tooltip: self.tooltip.clone(),
+            inline: self.inline.clone(),
+            options: options_list(&self.options),
         });
         Ok(Value::Number(value))
     }
@@ -414,6 +569,15 @@ macro_rules! input_string_like {
             group: String,
             #[arg(default = "")]
             tooltip: String,
+            #[arg(default = "")]
+            inline: String,
+            // Accepted so TradingView scripts compile; they only shape its settings dialog.
+            #[allow(dead_code)]
+            #[arg(default = false)]
+            confirm: bool,
+            #[allow(dead_code)]
+            #[arg(default = "")]
+            display: String,
         }
 
         impl $ident {
@@ -432,6 +596,9 @@ macro_rules! input_string_like {
                     min_val: None,
                     max_val: None,
                     step: None,
+                    tooltip: self.tooltip.clone(),
+                    inline: self.inline.clone(),
+                    options: Vec::new(),
                 });
                 Ok(Value::String(value))
             }
@@ -454,6 +621,15 @@ struct InputEnum<O: PineOutput + InputOutput> {
     group: String,
     #[arg(default = "")]
     tooltip: String,
+    #[arg(default = "")]
+    inline: String,
+    // Accepted so TradingView scripts compile; they only shape its settings dialog.
+    #[allow(dead_code)]
+    #[arg(default = false)]
+    confirm: bool,
+    #[allow(dead_code)]
+    #[arg(default = "")]
+    display: String,
 }
 
 impl<O: PineOutput + InputOutput> InputEnum<O> {
@@ -472,6 +648,9 @@ impl<O: PineOutput + InputOutput> InputEnum<O> {
             min_val: None,
             max_val: None,
             step: None,
+            tooltip: self.tooltip.clone(),
+            inline: self.inline.clone(),
+            options: Vec::new(),
         });
         Ok(self.defval.clone())
     }
@@ -489,6 +668,15 @@ struct InputAuto<O: PineOutput + InputOutput> {
     group: String,
     #[arg(default = "")]
     tooltip: String,
+    #[arg(default = "")]
+    inline: String,
+    // Accepted so TradingView scripts compile; they only shape its settings dialog.
+    #[allow(dead_code)]
+    #[arg(default = false)]
+    confirm: bool,
+    #[allow(dead_code)]
+    #[arg(default = "")]
+    display: String,
 }
 
 impl<O: PineOutput + InputOutput> InputAuto<O> {
@@ -554,6 +742,9 @@ impl<O: PineOutput + InputOutput> InputAuto<O> {
             min_val: None,
             max_val: None,
             step: None,
+            tooltip: self.tooltip.clone(),
+            inline: self.inline.clone(),
+            options: Vec::new(),
         });
         Ok(effective)
     }

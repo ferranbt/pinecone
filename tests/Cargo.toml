@@ -21,3 +21,7 @@ eyre.workspace = true
 walkdir = "2"
 serde.workspace = true
 serde_json.workspace = true
+
+[[test]]
+name = "input_settings"
+path = "input_settings.rs"
