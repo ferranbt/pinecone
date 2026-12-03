@@ -720,7 +720,10 @@ impl<O: PineOutput> Interpreter<O> {
                 return Err(RuntimeError::LoopLimitExceeded(max));
             }
         }
-        if self.loop_iterations.is_multiple_of(ExecutionLimits::CHECK_INTERVAL) {
+        if self
+            .loop_iterations
+            .is_multiple_of(ExecutionLimits::CHECK_INTERVAL)
+        {
             self.check_cancel_and_deadline()?;
         }
         Ok(())
