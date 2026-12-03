@@ -6,7 +6,7 @@
 
 use pine_builtin_macro::BuiltinFunction;
 use pine_core::PineVersion;
-use pine_core::{Indicator, MetadataOutput, PineOutput};
+use pine_core::{DrawingLimits, Indicator, MetadataOutput, PineOutput};
 use pine_interpreter::{Interpreter, RuntimeError, Value};
 
 /// indicator(title, shorttitle, overlay, format, precision, ...)
@@ -54,12 +54,15 @@ impl IndicatorFn {
         &self,
         ctx: &mut Interpreter<O>,
     ) -> Result<Value<O>, RuntimeError> {
+        let count = |v: Option<f64>| v.filter(|n| n.is_finite() && *n >= 1.0).map(|n| n as usize);
+        ctx.output.set_drawing_limits(DrawingLimits {
+            labels: count(self.max_labels_count),
+            lines: count(self.max_lines_count),
+            boxes: count(self.max_boxes_count),
+            polylines: count(self.max_polylines_count),
+        });
         let _ = (
             self.max_bars_back,
-            self.max_lines_count,
-            self.max_labels_count,
-            self.max_boxes_count,
-            self.max_polylines_count,
             self.calc_bars_count,
             &self.scale,
             self.timeframe_gaps,

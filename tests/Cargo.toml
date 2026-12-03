@@ -12,6 +12,10 @@ path = "integration.rs"
 name = "corpus"
 path = "corpus.rs"
 
+[[test]]
+name = "limits"
+path = "limits.rs"
+
 [dependencies]
 pine-lang.workspace = true
 pine-interpreter.workspace = true
