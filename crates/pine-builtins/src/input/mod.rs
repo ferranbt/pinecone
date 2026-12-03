@@ -97,6 +97,23 @@ fn options_list<O: PineOutput>(options: &Value<O>) -> Vec<InputValue> {
         .collect()
 }
 
+/// `#rrggbb` or `#rrggbbaa` as a color (alpha as Pine transparency, 0 opaque to 100 clear).
+fn hex_color(hex: &str) -> Option<Color> {
+    let digits = hex.strip_prefix('#')?;
+    if !matches!(digits.len(), 6 | 8) || !digits.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let byte = |i: usize| u8::from_str_radix(&digits[i..i + 2], 16).ok();
+    let alpha = if digits.len() == 8 { byte(6)? } else { 255 };
+    let t = ((255 - alpha as u32) * 100 + 127) / 255;
+    Some(Color {
+        r: byte(0)?,
+        g: byte(2)?,
+        b: byte(4)?,
+        t: t as u8,
+    })
+}
+
 /// The built-in series a `source` input may be set to, as TradingView offers them.
 const SOURCES: [&str; 9] = [
     "open", "high", "low", "close", "hl2", "hlc3", "ohlc4", "hlcc4", "volume",
@@ -388,9 +405,7 @@ impl InputColor {
         // A host override: a color, or `#rrggbb` / `#rrggbbaa`.
         let value = match ctx.input(&self.title) {
             Some(InputValue::Color(c)) => c.clone(),
-            Some(InputValue::Str(hex)) => {
-                pine_interpreter::hex_color(hex).unwrap_or_else(|| self.defval.clone())
-            }
+            Some(InputValue::Str(hex)) => hex_color(hex).unwrap_or_else(|| self.defval.clone()),
             _ => self.defval.clone(),
         };
         ctx.output.add_input(Input {
