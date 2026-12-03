@@ -400,6 +400,16 @@ impl<O: PineOutput> Script<O> {
         self.interpreter.execute(&self.program).map_err(Error::from)
     }
 
+    /// The strategy's backtest so far, or `None` for an indicator (or a
+    /// strategy before its first bar). For hosts that feed bars one at a time
+    /// with [`Script::execute`].
+    pub fn backtest(&self) -> Option<Backtest> {
+        self.interpreter
+            .broker
+            .as_ref()
+            .map(|broker| broker.backtest())
+    }
+
     pub fn run_fn<F>(mut self, mut on_output: F) -> Result<(), Error>
     where
         F: FnMut(O),
