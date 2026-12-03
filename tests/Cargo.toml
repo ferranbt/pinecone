@@ -25,3 +25,7 @@ serde_json.workspace = true
 [[test]]
 name = "input_settings"
 path = "input_settings.rs"
+
+[[test]]
+name = "compat"
+path = "compat.rs"

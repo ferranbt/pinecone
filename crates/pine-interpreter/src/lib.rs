@@ -203,6 +203,15 @@ impl<O: PineOutput> From<Num> for Value<O> {
     }
 }
 
+/// Whether two numbers compare as equal. TradingView compares floats with a
+/// small relative tolerance, so a value that differs from another only by
+/// floating-point rounding (`733.92` against a computed `733.9200000000001`)
+/// is neither less nor greater than it: a SuperTrend whose close lands exactly
+/// on its level does not flip.
+pub fn close_enough(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-10 * a.abs().max(b.abs())
+}
+
 impl<O: PineOutput> Value<O> {
     pub fn new_color(r: u8, g: u8, b: u8, t: u8) -> Value<O> {
         Value::Color(Color::new(r, g, b, t))
@@ -1887,7 +1896,7 @@ impl<O: PineOutput> Interpreter<O> {
                     return Ok(Value::Na);
                 }
                 match (left.to_number()?, right.to_number()?) {
-                    (Some(l), Some(r)) => Ok(Value::Bool(l < r)),
+                    (Some(l), Some(r)) => Ok(Value::Bool(l < r && !close_enough(l, r))),
                     _ => Ok(Value::Na),
                 }
             }
@@ -1897,7 +1906,7 @@ impl<O: PineOutput> Interpreter<O> {
                     return Ok(Value::Na);
                 }
                 match (left.to_number()?, right.to_number()?) {
-                    (Some(l), Some(r)) => Ok(Value::Bool(l > r)),
+                    (Some(l), Some(r)) => Ok(Value::Bool(l > r && !close_enough(l, r))),
                     _ => Ok(Value::Na),
                 }
             }
@@ -1907,7 +1916,7 @@ impl<O: PineOutput> Interpreter<O> {
                     return Ok(Value::Na);
                 }
                 match (left.to_number()?, right.to_number()?) {
-                    (Some(l), Some(r)) => Ok(Value::Bool(l <= r)),
+                    (Some(l), Some(r)) => Ok(Value::Bool(l <= r || close_enough(l, r))),
                     _ => Ok(Value::Na),
                 }
             }
@@ -1917,7 +1926,7 @@ impl<O: PineOutput> Interpreter<O> {
                     return Ok(Value::Na);
                 }
                 match (left.to_number()?, right.to_number()?) {
-                    (Some(l), Some(r)) => Ok(Value::Bool(l >= r)),
+                    (Some(l), Some(r)) => Ok(Value::Bool(l >= r || close_enough(l, r))),
                     _ => Ok(Value::Na),
                 }
             }
@@ -1968,9 +1977,9 @@ impl<O: PineOutput> Interpreter<O> {
             (Value::Int(l), Value::Int(r)) => Ok(l == r),
             // int and float compare by value, so `1 == 1.0`.
             (Value::Int(l), Value::Number(r)) | (Value::Number(r), Value::Int(l)) => {
-                Ok((*l as f64 - r).abs() < f64::EPSILON)
+                Ok(close_enough(*l as f64, *r))
             }
-            (Value::Number(l), Value::Number(r)) => Ok((l - r).abs() < f64::EPSILON),
+            (Value::Number(l), Value::Number(r)) => Ok(close_enough(*l, *r)),
             (Value::String(l), Value::String(r)) => Ok(l == r),
             (Value::Bool(l), Value::Bool(r)) => Ok(l == r),
             (Value::Na, Value::Na) => Ok(true),
