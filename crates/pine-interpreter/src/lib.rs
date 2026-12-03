@@ -270,6 +270,20 @@ impl<O: PineOutput> From<Num> for Value<O> {
     }
 }
 
+/// A `#RRGGBB` or `#RRGGBBAA` literal. Pine's alpha byte (FF opaque) becomes its 0-100
+/// transparency (0 opaque).
+pub fn hex_color(hex: &str) -> Option<Color> {
+    let digits = hex.strip_prefix('#')?;
+    let byte = |i: usize| u8::from_str_radix(digits.get(i..i + 2)?, 16).ok();
+    let (r, g, b) = (byte(0)?, byte(2)?, byte(4)?);
+    let t = match digits.len() {
+        6 => 0,
+        8 => ((255 - u32::from(byte(6)?)) * 100 + 127) / 255,
+        _ => return None,
+    };
+    Some(Color::new(r, g, b, t as u8))
+}
+
 impl<O: PineOutput> Value<O> {
     pub fn new_color(r: u8, g: u8, b: u8, t: u8) -> Value<O> {
         Value::Color(Color::new(r, g, b, t))
@@ -1962,7 +1976,9 @@ impl<O: PineOutput> Interpreter<O> {
             Literal::String(s) => Value::String(s.clone()),
             Literal::Bool(b) => Value::Bool(*b),
             Literal::Na => Value::Na,
-            Literal::HexColor(hex) => Value::String(hex.clone()),
+            Literal::HexColor(hex) => {
+                hex_color(hex).map_or_else(|| Value::String(hex.clone()), Value::Color)
+            }
         }
     }
 

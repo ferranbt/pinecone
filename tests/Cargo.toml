@@ -16,6 +16,10 @@ path = "corpus.rs"
 name = "limits"
 path = "limits.rs"
 
+[[test]]
+name = "compat"
+path = "compat.rs"
+
 [dependencies]
 pine-lang.workspace = true
 pine-interpreter.workspace = true
