@@ -5,8 +5,9 @@ indicator("ta/tr")
 // max(high-low, abs(high-close[1]), abs(low-close[1])). Every fixture bar
 // spans 10 and steps up by 1, so the bar's own range always wins.
 //
-// On the very first bar there is no previous close: the default falls back to
-// high - low, while handle_na=true asks for na instead.
+// On the very first bar there is no previous close. As TradingView documents
+// handle_na: true falls back to high - low (what ta.atr uses), false (the
+// default, and bare ta.tr) returns na.
 
 // Bars: 2
 
@@ -17,7 +18,7 @@ trHandleNa = ta.tr(true)
 log.info(str.tostring(trHandleNa))
 
 // Expected output:
-// 10
 // NaN
+// 10
 // 10
 // 10
