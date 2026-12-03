@@ -24,7 +24,16 @@ pub enum ParserErrorKind {
 
     #[error(transparent)]
     Lexer(pine_lexer::LexerError),
+
+    #[error("Expression is nested too deeply (more than {0} levels)")]
+    TooDeep(usize),
 }
+
+/// The deepest an expression may nest: parentheses, ternaries, unary operators and operator
+/// chains. Parsing, analysis and evaluation all recurse once per level, so an unbounded depth
+/// lets a short script overflow the stack; real scripts stay far below this. At this depth a
+/// release build stays within a 2 MiB thread stack; debug builds use far larger frames.
+pub const MAX_EXPRESSION_DEPTH: usize = 128;
 
 /// A parse error and the 1-based source position it points at.
 #[derive(Debug)]
@@ -108,6 +117,11 @@ pub struct Parser {
     comments: Vec<Comment>,
     current: usize,
     next_call_id: u32,
+    /// How deeply the expression being parsed is nested.
+    depth: usize,
+    /// Set once nesting overflowed, so that error wins over whatever a caller that backtracked
+    /// reports instead.
+    too_deep_hit: bool,
 }
 
 impl Parser {
@@ -130,6 +144,8 @@ impl Parser {
             comments,
             current: 0,
             next_call_id: 1,
+            depth: 0,
+            too_deep_hit: false,
         }
     }
 
@@ -487,7 +503,11 @@ impl Parser {
                 break;
             }
 
-            statements.extend(self.declarations()?);
+            match self.declarations() {
+                Ok(line) => statements.extend(line),
+                Err(_) if self.too_deep_hit => return Err(self.too_deep()),
+                Err(e) => return Err(e),
+            }
         }
 
         Ok(statements)
@@ -1420,7 +1440,40 @@ impl Parser {
 
     // Expression parsing with precedence
     fn expression(&mut self) -> Result<Expr, ParserError> {
-        self.ternary()
+        self.nested(Self::ternary)
+    }
+
+    /// Run `parse` one nesting level deeper, failing past [`MAX_EXPRESSION_DEPTH`].
+    fn nested(
+        &mut self,
+        parse: fn(&mut Self) -> Result<Expr, ParserError>,
+    ) -> Result<Expr, ParserError> {
+        if self.depth >= MAX_EXPRESSION_DEPTH {
+            return Err(self.too_deep());
+        }
+        self.depth += 1;
+        let result = parse(self);
+        self.depth -= 1;
+        result
+    }
+
+    /// Count one more operator in a left-deep chain (`a + b + …`, `x.y.z`, `s[1][2]`): each adds
+    /// a level to the tree even though parsing it does not recurse.
+    fn chain_link(&mut self, chain: &mut usize) -> Result<(), ParserError> {
+        *chain += 1;
+        if self.depth + *chain > MAX_EXPRESSION_DEPTH {
+            return Err(self.too_deep());
+        }
+        Ok(())
+    }
+
+    fn too_deep(&mut self) -> ParserError {
+        self.too_deep_hit = true;
+        let tok = &self.tokens[self.current.min(self.tokens.len().saturating_sub(1))];
+        ParserError {
+            loc: Loc::new(tok.line as u32, tok.column as u32),
+            kind: ParserErrorKind::TooDeep(MAX_EXPRESSION_DEPTH),
+        }
     }
 
     /// Generic binary operator parser using left-associativity
@@ -1430,6 +1483,8 @@ impl Parser {
         next_precedence: fn(&mut Self) -> Result<Expr, ParserError>,
     ) -> Result<Expr, ParserError> {
         let mut expr = next_precedence(self)?;
+        // Each operator in a chain adds a level to the (left-deep) tree.
+        let mut chain = 0;
 
         loop {
             // Skip newlines before operators (for leading operators on continuation lines)
@@ -1449,6 +1504,7 @@ impl Parser {
             // Skip newlines after binary operators (for multi-line expressions)
             self.skip_newlines_and_indent();
 
+            self.chain_link(&mut chain)?;
             let right = next_precedence(self)?;
             expr = Expr::Binary {
                 left: Box::new(expr),
@@ -1529,6 +1585,7 @@ impl Parser {
 
     fn term(&mut self) -> Result<Expr, ParserError> {
         let mut expr = self.factor()?;
+        let mut chain = 0;
 
         loop {
             // Skip newlines before operators (for leading operators on continuation lines)
@@ -1549,6 +1606,7 @@ impl Parser {
                 .expect("term token should convert to binop");
             // Skip newlines after binary operators (for multi-line expressions)
             self.skip_newlines_and_indent();
+            self.chain_link(&mut chain)?;
             let right = self.factor()?;
             expr = Expr::Binary {
                 left: Box::new(expr),
@@ -1570,7 +1628,7 @@ impl Parser {
 
     fn unary(&mut self) -> Result<Expr, ParserError> {
         if self.match_token(&[TokenType::Minus]) {
-            let expr = self.unary()?;
+            let expr = self.nested(Self::unary)?;
             return Ok(Expr::Unary {
                 op: UnOp::Neg,
                 expr: Box::new(expr),
@@ -1578,7 +1636,7 @@ impl Parser {
         }
 
         if self.match_token(&[TokenType::Not]) {
-            let expr = self.unary()?;
+            let expr = self.nested(Self::unary)?;
             return Ok(Expr::Unary {
                 op: UnOp::Not,
                 expr: Box::new(expr),
@@ -1599,7 +1657,9 @@ impl Parser {
             return Ok(expr);
         }
 
+        let mut chain = 0;
         loop {
+            self.chain_link(&mut chain)?;
             if self.match_token(&[TokenType::Dot]) {
                 // Member access: expr.member
                 // Allow keywords as member names (e.g., input.int, color.new)

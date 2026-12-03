@@ -70,6 +70,20 @@ fn numeric_op<O: PineOutput>(
     }
 }
 
+/// The longest string a script may build, in bytes.
+pub const MAX_STRING_LEN: usize = 1 << 20;
+
+/// Reject building a string longer than [`MAX_STRING_LEN`], so repeated
+/// concatenation cannot exhaust memory.
+pub fn check_string_len(len: usize) -> Result<(), RuntimeError> {
+    if len > MAX_STRING_LEN {
+        return Err(RuntimeError::UserError(format!(
+            "String is too long: {len} bytes, the maximum is {MAX_STRING_LEN}"
+        )));
+    }
+    Ok(())
+}
+
 #[derive(Error, Debug)]
 pub enum RuntimeError {
     #[error("Variable '{0}' not found")]
@@ -132,7 +146,7 @@ pub struct ExecutionLimits {
 
 impl ExecutionLimits {
     /// Loop iterations between checks of the clock and the cancel flag.
-    pub const CHECK_INTERVAL: u64 = 1024;
+    pub const CHECK_INTERVAL: u64 = 64;
 
     /// No limits: the historical behaviour.
     pub fn unlimited() -> Self {
@@ -1962,11 +1976,9 @@ impl<O: PineOutput> Interpreter<O> {
             BinOp::Add => {
                 // String concatenation or numeric addition
                 if matches!(left, Value::String(_)) || matches!(right, Value::String(_)) {
-                    Ok(Value::String(format!(
-                        "{}{}",
-                        left.as_string()?,
-                        right.as_string()?
-                    )))
+                    let (a, b) = (left.as_string()?, right.as_string()?);
+                    check_string_len(a.len() + b.len())?;
+                    Ok(Value::String(format!("{a}{b}")))
                 } else {
                     numeric_op(left, right, |a, b| Some(a + b))
                 }

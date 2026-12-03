@@ -147,3 +147,54 @@ fn drawings_can_be_listed_in_creation_order() {
         .collect();
     assert_eq!(texts, ["7", "8", "9"]);
 }
+
+#[test]
+fn deep_nesting_is_rejected_before_it_overflows_the_stack() {
+    // Debug frames are many times larger than release ones; give the test the room a release
+    // build would not need.
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(deep_nesting_cases)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+fn deep_nesting_cases() {
+    // Nesting well within the limit still parses.
+    let ok = format!(
+        "//@version=5\nindicator(\"t\")\nx = {}1{}\nplot(x)\n",
+        "(".repeat(60),
+        ")".repeat(60)
+    );
+    run(&ok, 1, ExecutionLimits::default()).unwrap();
+
+    for expr in [
+        format!("{}1{}", "(".repeat(20_000), ")".repeat(20_000)),
+        format!("1{}", " + 1".repeat(20_000)),
+        format!("close{}", "[0]".repeat(20_000)),
+        format!("{}1", "-".repeat(20_000)),
+    ] {
+        let source = format!("//@version=5\nindicator(\"t\")\nx = {expr}\nplot(x)\n");
+        let err = run(&source, 1, ExecutionLimits::default()).unwrap_err();
+        assert!(err.contains("nested too deeply"), "{err}");
+    }
+}
+
+#[test]
+fn matrices_and_strings_are_capped() {
+    let source = "//@version=5\nindicator(\"t\")\nm = matrix.new<float>(100000, 100000, 0.0)\nplot(matrix.rows(m))\n";
+    assert!(run(source, 1, ExecutionLimits::default())
+        .unwrap_err()
+        .contains("Matrix is too large"));
+
+    let source = "//@version=5\nindicator(\"t\")\ns = str.repeat(\"abcdefgh\", 100000000)\nplot(str.length(s))\n";
+    assert!(run(source, 1, ExecutionLimits::default())
+        .unwrap_err()
+        .contains("String is too long"));
+
+    let source = "//@version=5\nindicator(\"t\")\nvar s = \"x\"\nfor i = 0 to 40\n    s := s + s\nplot(str.length(s))\n";
+    assert!(run(source, 1, ExecutionLimits::default())
+        .unwrap_err()
+        .contains("String is too long"));
+}

@@ -330,6 +330,7 @@ struct StrRepeat {
 impl StrRepeat {
     fn execute<O: PineOutput>(&self, _ctx: &mut Interpreter<O>) -> Result<Value<O>, RuntimeError> {
         let count = self.count.max(0.0) as usize;
+        pine_interpreter::check_string_len(self.source.len().saturating_mul(count))?;
         Ok(Value::String(self.source.repeat(count)))
     }
 }
