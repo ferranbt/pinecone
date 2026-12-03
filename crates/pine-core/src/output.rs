@@ -1,6 +1,66 @@
 // Output-related types, traits, and implementations
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+
+/// TradingView's `max_labels_count` / `max_lines_count` / `max_boxes_count` /
+/// `max_polylines_count` when a script does not set one.
+pub const DEFAULT_MAX_DRAWINGS: usize = 50;
+/// The largest `max_*_count` a script may request.
+pub const MAX_DRAWINGS_LIMIT: usize = 500;
+
+/// Per-kind drawing caps from `indicator()` / `strategy()`. `None` means the
+/// TradingView default ([`DEFAULT_MAX_DRAWINGS`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DrawingLimits {
+    pub labels: Option<usize>,
+    pub lines: Option<usize>,
+    pub boxes: Option<usize>,
+    pub polylines: Option<usize>,
+}
+
+/// Keeps at most N live drawings of one kind, deleting the oldest when a new
+/// one would exceed the cap, the way TradingView garbage-collects drawings.
+#[derive(Clone, Debug, Default)]
+struct DrawingGc {
+    /// Live, collectable ids, oldest first.
+    order: VecDeque<usize>,
+    max: Option<usize>,
+}
+
+impl DrawingGc {
+    fn limit(&self) -> usize {
+        self.max
+            .unwrap_or(DEFAULT_MAX_DRAWINGS)
+            .clamp(1, MAX_DRAWINGS_LIMIT)
+    }
+
+    fn set_max<T>(&mut self, max: Option<usize>, store: &mut HashMap<usize, T>) {
+        self.max = max;
+        self.trim(store);
+    }
+
+    /// Track a newly created drawing and evict the oldest past the cap.
+    fn admit<T>(&mut self, id: usize, store: &mut HashMap<usize, T>) {
+        self.order.push_back(id);
+        self.trim(store);
+    }
+
+    /// Stop tracking `id` (deleted by the script, or exempt from collection).
+    fn forget(&mut self, id: usize) {
+        if let Some(pos) = self.order.iter().rposition(|&x| x == id) {
+            self.order.remove(pos);
+        }
+    }
+
+    fn trim<T>(&mut self, store: &mut HashMap<usize, T>) {
+        let limit = self.limit();
+        while self.order.len() > limit {
+            if let Some(oldest) = self.order.pop_front() {
+                store.remove(&oldest);
+            }
+        }
+    }
+}
 
 /// Umbrella trait for everything a Pine output sink must implement.
 pub trait FullPineOutput:
@@ -584,6 +644,9 @@ macro_rules! impl_output_traits_delegate {
             fn library(&self) -> Option<&$crate::Library> {
                 self.$field.library()
             }
+            fn set_drawing_limits(&mut self, limits: $crate::DrawingLimits) {
+                self.$field.set_drawing_limits(limits)
+            }
         }
 
         impl $crate::AlertConditionOutput for $type {
@@ -628,6 +691,9 @@ macro_rules! impl_output_traits_delegate {
             }
             fn delete_line(&mut self, id: usize) -> bool {
                 self.$field.delete_line(id)
+            }
+            fn pin_line(&mut self, id: usize) {
+                self.$field.pin_line(id)
             }
         }
 
@@ -748,6 +814,9 @@ pub trait LineOutput: PineOutput {
     fn get_line_mut(&mut self, id: usize) -> Option<&mut LineObject>;
     /// Delete a line by ID and return true if it existed
     fn delete_line(&mut self, id: usize) -> bool;
+    /// Exempt a line from the `max_lines_count` cap (used by `hline`, which
+    /// TradingView does not count as a drawing).
+    fn pin_line(&mut self, _id: usize) {}
 }
 
 /// A fill between two lines (`linefill.new`).
@@ -816,6 +885,8 @@ pub trait MetadataOutput: PineOutput {
     fn set_library(&mut self, library: Library);
     /// The library declaration, if the script declared one.
     fn library(&self) -> Option<&Library>;
+    /// Apply the `max_*_count` caps from `indicator()` / `strategy()`.
+    fn set_drawing_limits(&mut self, _limits: DrawingLimits) {}
 }
 
 /// Extension trait for recording declared inputs
@@ -829,6 +900,11 @@ pub trait InputOutput: PineOutput {
 /// Default implementation of PineOutput that supports all features
 #[derive(Default, Clone, Debug)]
 pub struct DefaultPineOutput {
+    /// Oldest-first eviction for each capped drawing kind.
+    labels_gc: DrawingGc,
+    lines_gc: DrawingGc,
+    boxes_gc: DrawingGc,
+    polylines_gc: DrawingGc,
     /// Label storage for drawable objects
     labels: HashMap<usize, Label>,
     /// Next label ID
@@ -970,6 +1046,7 @@ impl LabelOutput for DefaultPineOutput {
         let id = self.next_label_id;
         self.next_label_id += 1;
         self.labels.insert(id, label);
+        self.labels_gc.admit(id, &mut self.labels);
         id
     }
 
@@ -982,6 +1059,7 @@ impl LabelOutput for DefaultPineOutput {
     }
 
     fn delete_label(&mut self, id: usize) -> bool {
+        self.labels_gc.forget(id);
         self.labels.remove(&id).is_some()
     }
 }
@@ -991,6 +1069,7 @@ impl BoxOutput for DefaultPineOutput {
         let id = self.next_box_id;
         self.next_box_id += 1;
         self.boxes.insert(id, box_obj);
+        self.boxes_gc.admit(id, &mut self.boxes);
         id
     }
 
@@ -1003,6 +1082,7 @@ impl BoxOutput for DefaultPineOutput {
     }
 
     fn delete_box(&mut self, id: usize) -> bool {
+        self.boxes_gc.forget(id);
         self.boxes.remove(&id).is_some()
     }
 }
@@ -1012,6 +1092,7 @@ impl LineOutput for DefaultPineOutput {
         let id = self.next_line_id;
         self.next_line_id += 1;
         self.lines.insert(id, line);
+        self.lines_gc.admit(id, &mut self.lines);
         id
     }
 
@@ -1024,7 +1105,12 @@ impl LineOutput for DefaultPineOutput {
     }
 
     fn delete_line(&mut self, id: usize) -> bool {
+        self.lines_gc.forget(id);
         self.lines.remove(&id).is_some()
+    }
+
+    fn pin_line(&mut self, id: usize) {
+        self.lines_gc.forget(id);
     }
 }
 
@@ -1052,10 +1138,12 @@ impl DrawingOutput for DefaultPineOutput {
         let id = self.next_polyline_id;
         self.next_polyline_id += 1;
         self.polylines.insert(id, polyline);
+        self.polylines_gc.admit(id, &mut self.polylines);
         id
     }
 
     fn delete_polyline(&mut self, id: usize) -> bool {
+        self.polylines_gc.forget(id);
         self.polylines.remove(&id).is_some()
     }
 }
@@ -1106,6 +1194,14 @@ impl MetadataOutput for DefaultPineOutput {
 
     fn library(&self) -> Option<&Library> {
         self.library.as_ref()
+    }
+
+    fn set_drawing_limits(&mut self, limits: DrawingLimits) {
+        self.labels_gc.set_max(limits.labels, &mut self.labels);
+        self.lines_gc.set_max(limits.lines, &mut self.lines);
+        self.boxes_gc.set_max(limits.boxes, &mut self.boxes);
+        self.polylines_gc
+            .set_max(limits.polylines, &mut self.polylines);
     }
 }
 

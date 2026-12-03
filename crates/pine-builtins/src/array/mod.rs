@@ -4,6 +4,20 @@ use pine_interpreter::{Interpreter, RuntimeError, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
 
+/// TradingView's maximum number of elements in an array.
+pub const MAX_ARRAY_SIZE: usize = 100_000;
+
+/// Reject growing an array past [`MAX_ARRAY_SIZE`], so a script cannot
+/// exhaust memory by allocating or pushing without bound.
+fn check_array_size(len: usize) -> Result<(), RuntimeError> {
+    if len > MAX_ARRAY_SIZE {
+        return Err(RuntimeError::UserError(format!(
+            "Array is too large: {len} elements, the maximum is {MAX_ARRAY_SIZE}"
+        )));
+    }
+    Ok(())
+}
+
 /// array.new<type>() - Creates a new typed array (generic version)
 #[derive(BuiltinFunction)]
 #[builtin(name = "array.new", type_params = 1)]
@@ -31,6 +45,7 @@ impl<O: PineOutput> ArrayNew<O> {
         }
 
         let size = self.size as usize;
+        check_array_size(size)?;
         let arr = vec![self.initial_value.clone(); size];
         Ok(Value::Array(Rc::new(RefCell::new(arr))))
     }
@@ -49,6 +64,7 @@ struct ArrayNewFloat<O: PineOutput> {
 impl<O: PineOutput> ArrayNewFloat<O> {
     fn execute(&self, _ctx: &mut Interpreter<O>) -> Result<Value<O>, RuntimeError> {
         let size = self.size as usize;
+        check_array_size(size)?;
         let arr = vec![self.initial_value.clone(); size];
         Ok(Value::Array(Rc::new(RefCell::new(arr))))
     }
@@ -78,6 +94,7 @@ struct ArrayPush<O: PineOutput> {
 impl<O: PineOutput> ArrayPush<O> {
     fn execute(&self, _ctx: &mut Interpreter<O>) -> Result<Value<O>, RuntimeError> {
         let arr = self.array.as_array()?;
+        check_array_size(arr.borrow().len() + 1)?;
         arr.borrow_mut().push(self.value.clone());
         Ok(Value::Na)
     }
@@ -94,6 +111,7 @@ struct ArrayUnshift<O: PineOutput> {
 impl<O: PineOutput> ArrayUnshift<O> {
     fn execute(&self, _ctx: &mut Interpreter<O>) -> Result<Value<O>, RuntimeError> {
         let arr = self.array.as_array()?;
+        check_array_size(arr.borrow().len() + 1)?;
         arr.borrow_mut().insert(0, self.value.clone());
         Ok(Value::Na)
     }
@@ -143,6 +161,7 @@ struct ArrayNewInt<O: PineOutput> {
 
 impl<O: PineOutput> ArrayNewInt<O> {
     fn execute(&self, _ctx: &mut Interpreter<O>) -> Result<Value<O>, RuntimeError> {
+        check_array_size(self.size as usize)?;
         let arr = vec![self.initial_value.clone(); self.size as usize];
         Ok(Value::Array(Rc::new(RefCell::new(arr))))
     }
@@ -160,6 +179,7 @@ struct ArrayNewString<O: PineOutput> {
 
 impl<O: PineOutput> ArrayNewString<O> {
     fn execute(&self, _ctx: &mut Interpreter<O>) -> Result<Value<O>, RuntimeError> {
+        check_array_size(self.size as usize)?;
         let arr = vec![self.initial_value.clone(); self.size as usize];
         Ok(Value::Array(Rc::new(RefCell::new(arr))))
     }
@@ -229,6 +249,7 @@ impl<O: PineOutput> ArrayConcat<O> {
         // Snapshot `id2` before borrowing `id1` mutably, so `array.concat(a, a)`
         // (both arguments the same array) can't double-borrow.
         let tail = self.array2.as_array()?.borrow().clone();
+        check_array_size(a1.borrow().len() + tail.len())?;
         a1.borrow_mut().extend(tail);
         Ok(self.array1.clone())
     }
@@ -466,6 +487,7 @@ impl<O: PineOutput> ArrayInsert<O> {
         if index > arr.len() {
             return Err(RuntimeError::IndexOutOfBounds(index));
         }
+        check_array_size(arr.len() + 1)?;
         arr.insert(index, self.value.clone());
         Ok(Value::Na)
     }
@@ -729,6 +751,7 @@ macro_rules! array_new {
 
         impl<O: PineOutput> $ident<O> {
             fn execute(&self, _ctx: &mut Interpreter<O>) -> Result<Value<O>, RuntimeError> {
+                check_array_size(self.size as usize)?;
                 let arr = vec![self.initial_value.clone(); self.size as usize];
                 Ok(Value::Array(Rc::new(RefCell::new(arr))))
             }
