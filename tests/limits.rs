@@ -134,3 +134,16 @@ fn arrays_are_capped_at_100k_elements() {
     let err = run(source, 1, ExecutionLimits::default()).unwrap_err();
     assert!(err.contains("Array is too large"), "{err}");
 }
+
+#[test]
+fn drawings_can_be_listed_in_creation_order() {
+    let source = "//@version=5\nindicator(\"t\", max_labels_count=3)\nlabel.new(bar_index, high, str.tostring(bar_index))\nplot(close)\n";
+    let outputs = run(source, 10, ExecutionLimits::default()).unwrap();
+    let texts: Vec<_> = outputs
+        .last()
+        .unwrap()
+        .labels()
+        .map(|(_, l)| l.text.clone())
+        .collect();
+    assert_eq!(texts, ["7", "8", "9"]);
+}

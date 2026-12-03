@@ -968,6 +968,35 @@ pub struct DefaultPineOutput {
     next_polyline_id: usize,
 }
 
+impl DefaultPineOutput {
+    /// Every live label, oldest first.
+    pub fn labels(&self) -> impl Iterator<Item = (usize, &Label)> {
+        sorted(&self.labels)
+    }
+
+    /// Every live line (including `hline`s), oldest first.
+    pub fn lines(&self) -> impl Iterator<Item = (usize, &LineObject)> {
+        sorted(&self.lines)
+    }
+
+    /// Every live box, oldest first.
+    pub fn boxes(&self) -> impl Iterator<Item = (usize, &PineBox)> {
+        sorted(&self.boxes)
+    }
+
+    /// Every live table, oldest first.
+    pub fn tables(&self) -> impl Iterator<Item = (usize, &Table)> {
+        sorted(&self.tables)
+    }
+}
+
+/// A drawing store's entries in id (creation) order.
+fn sorted<T>(store: &HashMap<usize, T>) -> std::vec::IntoIter<(usize, &T)> {
+    let mut entries: Vec<_> = store.iter().map(|(id, value)| (*id, value)).collect();
+    entries.sort_unstable_by_key(|(id, _)| *id);
+    entries.into_iter()
+}
+
 impl PineOutput for DefaultPineOutput {
     fn clear(&mut self) {
         // Per-bar streams: re-emitted every bar, so the snapshot holds only the
