@@ -1,0 +1,8 @@
+//@version=5
+indicator("array/push_past_limit")
+// Growing an array one element at a time stops at the cap too.
+
+a = array.new_float(100000, 0.0)
+array.push(a, 1.0)
+
+// Expected error: Array is too large: 100001 elements

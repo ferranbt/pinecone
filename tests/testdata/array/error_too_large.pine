@@ -1,0 +1,7 @@
+//@version=5
+indicator("array/error_too_large")
+// Arrays are capped at 100,000 elements, as on TradingView.
+
+a = array.new_float(100001, 0.0)
+
+// Expected error: Array is too large: 100001 elements, the maximum is 100000

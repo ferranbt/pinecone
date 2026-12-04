@@ -1,0 +1,9 @@
+//@version=5
+indicator("str/error_concat_too_long")
+// Strings are capped at 1 MiB, so repeated concatenation cannot exhaust memory.
+
+s = "x"
+for i = 0 to 25
+    s := s + s
+
+// Expected error: String is too long: 2097152 bytes, the maximum is 1048576

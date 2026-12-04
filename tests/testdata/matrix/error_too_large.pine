@@ -1,0 +1,7 @@
+//@version=5
+indicator("matrix/error_too_large")
+// Matrices are capped at 100,000 elements, as on TradingView.
+
+m = matrix.new<float>(400, 300, 0.0)
+
+// Expected error: Matrix is too large: 400x300 = 120000 elements, the maximum is 100000
