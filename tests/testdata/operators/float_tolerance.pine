@@ -1,6 +1,6 @@
 //@version=5
 indicator("operators/float_tolerance")
-// 0.1 + 0.2 is 0.30000000000000004 in floating point; TradingView compares it as 0.3.
+// 0.1 + 0.2 equals 0.3.
 x = 0.1 + 0.2
 log.info(str.tostring(x < 0.3) + "|" + str.tostring(x > 0.3) + "|" + str.tostring(x == 0.3) + "|" + str.tostring(x >= 0.3))
 // Real differences still count.
