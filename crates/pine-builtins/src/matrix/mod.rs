@@ -1112,6 +1112,7 @@ impl<O: PineOutput> MatrixConcat<O> {
                 "matrix.concat: column counts differ".to_string(),
             ));
         }
+        check_matrix_size(a.len() + tail.len(), cols)?;
         a.extend(tail);
         drop(a);
         Ok(self.id1.clone())
