@@ -381,8 +381,18 @@ impl<O: PineOutput> StrFormat<O> {
         let Some((format_string, args)) = self.parts.split_first() else {
             return Ok(Value::String(String::new()));
         };
-        let format_string = format_value(format_string);
+        Ok(Value::String(format_with(
+            &format_value(format_string),
+            args,
+        )))
+    }
+}
 
+/// `str.format`: `{0}`, `{1,number,#.##}`… replaced by the arguments (the
+/// pattern after the index is ignored); `{{`/`}}` are literal braces. Also the
+/// message formatting of `log.info(formatString, arg0, …)`.
+pub(crate) fn format_with<O: PineOutput>(format_string: &str, args: &[Value<O>]) -> String {
+    {
         let mut out = String::new();
         let mut chars = format_string.chars().peekable();
         while let Some(c) = chars.next() {
@@ -411,13 +421,15 @@ impl<O: PineOutput> StrFormat<O> {
                 _ => out.push(c),
             }
         }
-        Ok(Value::String(out))
+        out
     }
 }
 
 /// Renders a value for `str.format`.
 fn format_value<O: PineOutput>(v: &Value<O>) -> String {
     match v {
+        // An untyped builtin (log.*) gets a series as is: format its current value.
+        Value::Series(series) => format_value(&series.current),
         Value::Int(n) => n.to_string(),
         Value::Number(n) if n.fract() == 0.0 && n.is_finite() => (*n as i64).to_string(),
         Value::Number(n) => n.to_string(),
