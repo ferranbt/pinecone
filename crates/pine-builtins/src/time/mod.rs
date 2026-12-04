@@ -13,6 +13,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// The `timenow` variable: the current UTC time in milliseconds. Unlike `time`
 /// this is wall-clock rather than bar data, so it is re-read for every bar.
 pub fn register_timenow<O: PineOutput>() -> Value<O> {
+    // WebAssembly in a browser has no std clock (SystemTime::now panics there);
+    // an editor analyzing a script there does not need the wall clock.
+    if cfg!(all(target_arch = "wasm32", target_os = "unknown")) {
+        return Value::Na;
+    }
     match SystemTime::now().duration_since(UNIX_EPOCH) {
         Ok(since_epoch) => Value::Number(since_epoch.as_millis() as f64),
         // A clock set before 1970: report "unknown" rather than claim 1970.
