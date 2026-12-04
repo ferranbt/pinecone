@@ -1,6 +1,6 @@
 //! Execution limits and resource caps for running untrusted scripts.
 
-use pine_core::{DefaultPineOutput, LabelOutput, LineOutput};
+use pine_core::{DefaultPineOutput, LineOutput};
 use pine_lang::{ExecutionLimits, ScriptBuilder};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -84,36 +84,6 @@ fn hline_is_declared_once_not_per_bar() {
 }
 
 #[test]
-fn labels_are_capped_at_the_default_fifty() {
-    let source = "//@version=5\nindicator(\"t\")\nlabel.new(bar_index, high, \"x\")\nplot(close)\n";
-    let outputs = run(source, 200, ExecutionLimits::default()).unwrap();
-    let last = outputs.last().unwrap();
-    assert_eq!(count(|id| last.get_label(id), 1_000), 50);
-    // The oldest are collected: the newest label survives, the first does not.
-    assert!(last.get_label(199).is_some());
-    assert!(last.get_label(0).is_none());
-}
-
-#[test]
-fn max_labels_count_raises_the_cap() {
-    let source = "//@version=5\nindicator(\"t\", max_labels_count=120)\nlabel.new(bar_index, high, \"x\")\nplot(close)\n";
-    let outputs = run(source, 200, ExecutionLimits::default()).unwrap();
-    assert_eq!(
-        count(|id| outputs.last().unwrap().get_label(id), 1_000),
-        120
-    );
-}
-
-#[test]
-fn deleting_a_label_frees_its_slot() {
-    // Delete every label right after creating it, except on the last bar: the
-    // deletions must not count against the cap or evict live labels.
-    let source = "//@version=5\nindicator(\"t\", max_labels_count=5)\nl = label.new(bar_index, high, \"x\")\nif bar_index < 100\n    label.delete(l)\nplot(close)\n";
-    let outputs = run(source, 101, ExecutionLimits::default()).unwrap();
-    assert_eq!(count(|id| outputs.last().unwrap().get_label(id), 1_000), 1);
-}
-
-#[test]
 fn hlines_survive_the_line_cap() {
     let source = "//@version=5\nindicator(\"t\", max_lines_count=3)\nh = hline(50)\nline.new(bar_index, low, bar_index, high)\nplot(close)\n";
     let outputs = run(source, 100, ExecutionLimits::default()).unwrap();
@@ -121,18 +91,6 @@ fn hlines_survive_the_line_cap() {
     // 3 capped lines plus the pinned hline (created first, id 0).
     assert_eq!(count(|id| last.get_line(id), 1_000), 4);
     assert!(last.get_line(0).is_some());
-}
-
-#[test]
-fn arrays_are_capped_at_100k_elements() {
-    let source = "//@version=5\nindicator(\"t\")\nvar a = array.new_float(0)\nfor i = 0 to 9999\n    array.push(a, close)\nplot(array.size(a))\n";
-    let err = run(source, 20, ExecutionLimits::default()).unwrap_err();
-    assert!(err.contains("Array is too large"), "{err}");
-
-    let source =
-        "//@version=5\nindicator(\"t\")\na = array.new_float(1000000000)\nplot(array.size(a))\n";
-    let err = run(source, 1, ExecutionLimits::default()).unwrap_err();
-    assert!(err.contains("Array is too large"), "{err}");
 }
 
 #[test]
@@ -179,22 +137,4 @@ fn deep_nesting_cases() {
         let err = run(&source, 1, ExecutionLimits::default()).unwrap_err();
         assert!(err.contains("nested too deeply"), "{err}");
     }
-}
-
-#[test]
-fn matrices_and_strings_are_capped() {
-    let source = "//@version=5\nindicator(\"t\")\nm = matrix.new<float>(100000, 100000, 0.0)\nplot(matrix.rows(m))\n";
-    assert!(run(source, 1, ExecutionLimits::default())
-        .unwrap_err()
-        .contains("Matrix is too large"));
-
-    let source = "//@version=5\nindicator(\"t\")\ns = str.repeat(\"abcdefgh\", 100000000)\nplot(str.length(s))\n";
-    assert!(run(source, 1, ExecutionLimits::default())
-        .unwrap_err()
-        .contains("String is too long"));
-
-    let source = "//@version=5\nindicator(\"t\")\nvar s = \"x\"\nfor i = 0 to 40\n    s := s + s\nplot(str.length(s))\n";
-    assert!(run(source, 1, ExecutionLimits::default())
-        .unwrap_err()
-        .contains("String is too long"));
 }

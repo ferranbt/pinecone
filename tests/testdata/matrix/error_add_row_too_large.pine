@@ -1,0 +1,8 @@
+//@version=5
+indicator("matrix/error_add_row_too_large")
+// Adding a row past the cap fails too.
+
+m = matrix.new<float>(1000, 100, 0.0)
+matrix.add_row(m, matrix.rows(m))
+
+// Expected error: Matrix is too large: 1001x100 = 100100 elements, the maximum is 100000

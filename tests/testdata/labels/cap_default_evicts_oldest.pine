@@ -1,0 +1,13 @@
+//@version=5
+indicator("labels/cap_default_evicts_oldest")
+// Only the newest 50 labels are kept, as on TradingView: by the last bar the first label is gone.
+// Bars: 60
+
+var first = label.new(bar_index, high, "first")
+if bar_index > 0
+    label.new(bar_index, high, "x")
+
+if barstate.islast
+    log.info(label.get_text(first))
+
+// Expected error: Label with id 0 not found
