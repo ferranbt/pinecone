@@ -487,7 +487,7 @@ impl Parser {
                 break;
             }
 
-            statements.push(self.declaration()?);
+            statements.extend(self.declarations()?);
         }
 
         Ok(statements)
@@ -519,6 +519,16 @@ impl Parser {
         self.error(ParserErrorKind::UnexpectedToken(self.peek().typ.clone()))
     }
 
+    /// The statements on one line: Pine allows several separated by commas
+    /// (`var int a = 0, var int b = 1`, `x := 1, y := 2`).
+    fn declarations(&mut self) -> Result<Vec<Stmt>, ParserError> {
+        let mut line = vec![self.declaration()?];
+        while self.match_token(&[TokenType::Comma]) {
+            line.push(self.declaration()?);
+        }
+        Ok(line)
+    }
+
     fn declaration(&mut self) -> Result<Stmt, ParserError> {
         // Check for type qualifier first (const, input, simple, series)
         let type_qualifier = self.parse_optional_type_qualifier();
@@ -536,6 +546,9 @@ impl Parser {
             // Not a var/varip declaration, continue to other statement types
             return self.check_type_annotated_declaration();
         };
+
+        // A qualifier may also follow `var`: `var simple float x = ...`.
+        let type_qualifier = type_qualifier.or_else(|| self.parse_optional_type_qualifier());
 
         // Check if followed by type annotation: var int x = ..., var float y = ..., var label l = ...
         let type_annotation = self.parse_optional_type_annotation();
@@ -558,8 +571,13 @@ impl Parser {
             return self.method_declaration(false);
         }
 
+        // `int(...)` / `float(...)` starting a line is a cast (a function's `float(na)` result),
+        // not a declaration.
+        let cast = matches!(self.peek().typ, TokenType::Int | TokenType::Float)
+            && self.tokens.get(self.current + 1).is_some_and(|t| t.typ == TokenType::LParen);
+
         // Check for type-annotated declaration without var: int x = ..., float y = ..., int[] x = ...
-        if self.match_token(&[TokenType::Int, TokenType::Float]) {
+        if !cast && self.match_token(&[TokenType::Int, TokenType::Float]) {
             let type_name = self.tokens[self.current - 1].lexeme.clone();
             // Check for array type: int[] or float[]
             let type_name = self.parse_type_suffix(type_name)?;
@@ -567,6 +585,9 @@ impl Parser {
         }
 
         // Check for identifier type with optional []: string x = ..., string[] x = ...
+        if cast {
+            return self.statement();
+        }
         if let Some(type_annotation) = self.parse_optional_type_annotation() {
             return self.typed_var_declaration(Some(type_annotation), VarKind::Plain);
         }
@@ -954,22 +975,22 @@ impl Parser {
             let name_loc = self.cur_loc();
 
             // Check for function definition: name(params) =>
-            if let Some((param_structs, body)) = self.try_parse(|p| {
+            // The header decides it is a definition; after that, errors in the body are the
+            // body's own (not a failed guess to report at the header).
+            if let Some(param_structs) = self.try_parse(|p| {
                 p.advance(); // consume identifier
                 p.consume(TokenType::LParen, "Expected '('")?;
 
                 let params = p.function_params()?;
                 p.consume(TokenType::RParen, "Expected ')' after function parameters")?;
                 p.consume(TokenType::Arrow, "Expected '=>'")?;
-
+                Ok(params)
+            }) {
                 // Skip optional newline after =>
-                p.match_token(&[TokenType::Newline]);
+                self.match_token(&[TokenType::Newline]);
 
                 // Parse function body (can be a block or single expression)
-                let body = p.parse_block()?;
-
-                Ok((params, body))
-            }) {
+                let body = self.parse_block()?;
                 // Use the full FunctionParam structs for Expr::Function
                 let initializer = Some(Expr::Function {
                     params: param_structs,
@@ -1338,7 +1359,7 @@ impl Parser {
                 && !self.check(&TokenType::Else)
                 && !self.is_at_end()
             {
-                stmts.push(self.declaration()?);
+                stmts.extend(self.declarations()?);
             }
             return Ok(stmts);
         }
@@ -1372,8 +1393,8 @@ impl Parser {
                 break;
             }
 
-            // Parse a statement
-            stmts.push(self.declaration()?);
+            // Parse a statement (or several on one line)
+            stmts.extend(self.declarations()?);
         }
 
         Ok(stmts)
