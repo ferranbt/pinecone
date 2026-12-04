@@ -1014,10 +1014,8 @@ impl<O: PineOutput> Interpreter<O> {
                 }
             }
 
-            Stmt::Expression(expr) => {
-                self.eval_expr(expr)?;
-                Ok(None)
-            }
+            // An expression statement's value is a function body's result when it comes last.
+            Stmt::Expression(expr) => Ok(Some(self.eval_expr(expr)?)),
 
             Stmt::If {
                 condition,
@@ -1025,35 +1023,28 @@ impl<O: PineOutput> Interpreter<O> {
                 else_if_branches,
                 else_branch,
             } => {
+                // The branch that ran gives the statement's value (`na` when none ran), so an
+                // `if` ending a function body is its result, as in Pine.
                 let cond_value = self.eval_expr(condition)?;
-                if cond_value.truthy_for_condition()? {
-                    for stmt in then_branch {
-                        self.execute_stmt(stmt)?;
-                    }
+                let branch = if cond_value.truthy_for_condition()? {
+                    Some(then_branch)
                 } else {
-                    // Try each else if branch in order
-                    let mut executed = false;
+                    let mut matched = None;
                     for (else_if_cond, else_if_body) in else_if_branches {
-                        let else_if_value = self.eval_expr(else_if_cond)?;
-                        if else_if_value.truthy_for_condition()? {
-                            for stmt in else_if_body {
-                                self.execute_stmt(stmt)?;
-                            }
-                            executed = true;
+                        if self.eval_expr(else_if_cond)?.truthy_for_condition()? {
+                            matched = Some(else_if_body);
                             break;
                         }
                     }
-
-                    // If no else if matched, try else branch
-                    if !executed {
-                        if let Some(else_stmts) = else_branch {
-                            for stmt in else_stmts {
-                                self.execute_stmt(stmt)?;
-                            }
-                        }
+                    matched.or(else_branch.as_ref())
+                };
+                let mut value = Value::Na;
+                for stmt in branch.map(Vec::as_slice).unwrap_or_default() {
+                    if let Some(v) = self.execute_stmt(stmt)? {
+                        value = v;
                     }
                 }
-                Ok(None)
+                Ok(Some(value))
             }
 
             Stmt::For {
@@ -2021,41 +2012,50 @@ impl<O: PineOutput> Interpreter<O> {
         args: Vec<EvaluatedArg<O>>,
         call_id: u32,
     ) -> Result<Value<O>, RuntimeError> {
-        // Extract positional arguments (user functions don't support named args yet)
-        let mut positional_values = Vec::new();
-        let mut positional_exprs = Vec::new();
-
-        for (i, arg) in args.iter().enumerate() {
-            match arg {
+        // Match arguments to parameters: positional ones in order, then named ones by name.
+        let mut slots: Vec<Option<(Value<O>, Option<&Expr>)>> = vec![None; params.len()];
+        let mut next_positional = 0;
+        for (i, arg) in args.into_iter().enumerate() {
+            let (slot, value, expr) = match arg {
                 EvaluatedArg::Positional(value) => {
-                    positional_values.push(value.clone());
-                    if let Some(Argument::Positional(expr)) = arg_exprs.get(i) {
-                        positional_exprs.push(expr);
-                    }
+                    let slot = next_positional;
+                    next_positional += 1;
+                    let expr = match arg_exprs.get(i) {
+                        Some(Argument::Positional(expr)) => Some(expr),
+                        _ => None,
+                    };
+                    (slot, value, expr)
                 }
-                EvaluatedArg::Named { .. } => {
-                    return Err(RuntimeError::TypeError(
-                        "User-defined functions do not support named arguments yet".to_string(),
-                    ))
+                EvaluatedArg::Named { name, value } => {
+                    let slot = params.iter().position(|p| p.name == name).ok_or_else(|| {
+                        RuntimeError::TypeError(format!("Unknown argument '{name}'"))
+                    })?;
+                    let expr = match arg_exprs.get(i) {
+                        Some(Argument::Named { value, .. }) => Some(value),
+                        _ => None,
+                    };
+                    (slot, value, expr)
                 }
+            };
+            if slot >= params.len() {
+                return Err(RuntimeError::TypeError(format!(
+                    "Expected at most {} arguments, got more",
+                    params.len()
+                )));
             }
-        }
-
-        // Parameters with a default may be omitted, so the count must land
-        // between the required parameters and the full list.
-        let required = params.iter().filter(|p| p.default_value.is_none()).count();
-        if positional_values.len() < required || positional_values.len() > params.len() {
-            return Err(RuntimeError::TypeError(format!(
-                "Expected {} arguments, got {}",
-                params.len(),
-                positional_values.len()
-            )));
+            if slots[slot].is_some() {
+                return Err(RuntimeError::TypeError(format!(
+                    "Argument '{}' given more than once",
+                    params[slot].name
+                )));
+            }
+            slots[slot] = Some((value, expr));
         }
 
         // Validate const parameters receive const arguments
-        for (i, param) in params.iter().enumerate() {
+        for (param, slot) in params.iter().zip(&slots) {
             if matches!(param.type_qualifier, Some(pine_ast::TypeQualifier::Const)) {
-                if let Some(arg_expr) = positional_exprs.get(i) {
+                if let Some((_, Some(arg_expr))) = slot {
                     if !self.is_const_expr(arg_expr) {
                         return Err(RuntimeError::TypeError(format!(
                             "Parameter '{}' requires a const argument, but received a non-const value",
@@ -2069,9 +2069,9 @@ impl<O: PineOutput> Interpreter<O> {
         // Bind each parameter to its argument, falling back to the declared
         // default (evaluated in the caller's scope) when one was omitted.
         let mut param_bindings: Vec<(String, Variable<O>)> = Vec::with_capacity(params.len());
-        for (i, param) in params.iter().enumerate() {
-            let value = match positional_values.get(i) {
-                Some(value) => value.clone(),
+        for (param, slot) in params.iter().zip(slots) {
+            let value = match slot {
+                Some((value, _)) => value,
                 None => {
                     let default = param.default_value.as_ref().ok_or_else(|| {
                         RuntimeError::TypeError(format!(
@@ -2143,10 +2143,9 @@ impl<O: PineOutput> Interpreter<O> {
     fn run_body(&mut self, body: &[Stmt]) -> Result<Value<O>, RuntimeError> {
         let mut result: Value<O> = Value::Na;
         for stmt in body {
-            if let Some(return_value) = self.execute_stmt(stmt)? {
-                result = return_value;
-            } else if let Stmt::Expression(expr) = stmt {
-                result = self.eval_expr(expr)?;
+            // Each statement runs once; expression and `if` statements give their value.
+            if let Some(value) = self.execute_stmt(stmt)? {
+                result = value;
             }
         }
         Ok(result)
