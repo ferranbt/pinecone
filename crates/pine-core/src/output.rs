@@ -463,6 +463,10 @@ pub struct Input {
     /// The values a user may pick from (`options`, or the built-in series of a
     /// `source` input); empty when any value of the kind is allowed.
     pub options: Vec<InputValue>,
+    /// The `confirm` argument: TradingView asks for the value when the script is added.
+    pub confirm: bool,
+    /// The `display` argument (`display.*` name), empty when none.
+    pub display: String,
 }
 
 /// Base trait for all output implementations

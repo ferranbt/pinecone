@@ -107,6 +107,8 @@ impl<O: PineOutput + InputOutput> InputLegacy<O> {
             tooltip: self.tooltip.clone(),
             inline: self.inline.clone(),
             options: super::options_list(&self.options),
+            confirm: self.confirm,
+            display: String::new(),
         });
         Ok(effective)
     }

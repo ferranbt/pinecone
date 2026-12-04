@@ -1,0 +1,13 @@
+//@version=6
+indicator("basics/inputs_color")
+// Skip PineTS: input overrides are a host feature (our `// Inputs:` directive).
+// A color input follows a hex override (#RRGGBB or #RRGGBBAA).
+// Inputs: {"Col": "#00ff00", "Faded": "#2962ff80"}
+c = input.color(color.red, "Col")
+f = input.color(color.red, "Faded")
+log.info(str.tostring(color.r(c)) + "|" + str.tostring(color.g(c)) + "|" + str.tostring(color.b(c)))
+log.info(str.tostring(color.b(f)) + "|" + str.tostring(color.t(f)))
+
+// Expected output:
+// 0|255|0
+// 255|50
