@@ -282,6 +282,8 @@ pub struct Indicator {
     pub format: String,
     pub precision: Option<i64>,
     pub timeframe: String,
+    /// The `max_*_count` drawing caps.
+    pub drawing_limits: DrawingLimits,
 }
 
 /// The `library(...)` declaration — marks a script as a reusable library.
@@ -655,9 +657,6 @@ macro_rules! impl_output_traits_delegate {
             fn library(&self) -> Option<&$crate::Library> {
                 self.$field.library()
             }
-            fn set_drawing_limits(&mut self, limits: $crate::DrawingLimits) {
-                self.$field.set_drawing_limits(limits)
-            }
         }
 
         impl $crate::AlertConditionOutput for $type {
@@ -896,8 +895,6 @@ pub trait MetadataOutput: PineOutput {
     fn set_library(&mut self, library: Library);
     /// The library declaration, if the script declared one.
     fn library(&self) -> Option<&Library>;
-    /// Apply the `max_*_count` caps from `indicator()` / `strategy()`.
-    fn set_drawing_limits(&mut self, _limits: DrawingLimits) {}
 }
 
 /// Extension trait for recording declared inputs
@@ -1221,6 +1218,12 @@ impl InputOutput for DefaultPineOutput {
 
 impl MetadataOutput for DefaultPineOutput {
     fn set_indicator(&mut self, indicator: Indicator) {
+        let limits = indicator.drawing_limits;
+        self.labels_gc.set_max(limits.labels, &mut self.labels);
+        self.lines_gc.set_max(limits.lines, &mut self.lines);
+        self.boxes_gc.set_max(limits.boxes, &mut self.boxes);
+        self.polylines_gc
+            .set_max(limits.polylines, &mut self.polylines);
         self.indicator = Some(indicator);
     }
 
@@ -1234,14 +1237,6 @@ impl MetadataOutput for DefaultPineOutput {
 
     fn library(&self) -> Option<&Library> {
         self.library.as_ref()
-    }
-
-    fn set_drawing_limits(&mut self, limits: DrawingLimits) {
-        self.labels_gc.set_max(limits.labels, &mut self.labels);
-        self.lines_gc.set_max(limits.lines, &mut self.lines);
-        self.boxes_gc.set_max(limits.boxes, &mut self.boxes);
-        self.polylines_gc
-            .set_max(limits.polylines, &mut self.polylines);
     }
 }
 

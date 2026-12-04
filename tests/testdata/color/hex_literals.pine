@@ -1,0 +1,11 @@
+//@version=5
+indicator("color/hex_literals")
+// Hex literals are colors: #RRGGBB is opaque, #RRGGBBAA carries alpha (0x80 is about half
+// transparent).
+
+log.info(str.tostring(color.r(#ff6d00)) + " " + str.tostring(color.g(#ff6d00)) + " " + str.tostring(color.b(#ff6d00)) + " " + str.tostring(color.t(#ff6d00)))
+log.info(str.tostring(color.r(#2962ff80)) + " " + str.tostring(color.g(#2962ff80)) + " " + str.tostring(color.b(#2962ff80)) + " " + str.tostring(color.t(#2962ff80)))
+
+// Expected output:
+// 255 109 0 0
+// 41 98 255 50
