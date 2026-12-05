@@ -1,0 +1,11 @@
+//@version=5
+indicator("operators/float_tolerance")
+// 0.1 + 0.2 equals 0.3.
+x = 0.1 + 0.2
+log.info(str.tostring(x < 0.3) + "|" + str.tostring(x > 0.3) + "|" + str.tostring(x == 0.3) + "|" + str.tostring(x >= 0.3))
+// Real differences still count.
+log.info(str.tostring(0.29 < 0.3) + "|" + str.tostring(1e-10 > 0))
+
+// Expected output:
+// false|false|true|true
+// true|true

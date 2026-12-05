@@ -1,0 +1,13 @@
+//@version=5
+indicator("basics/inputs_settings_args")
+// TradingView's settings-dialog arguments (tooltip, inline, group, options, confirm, display)
+// are accepted on every input kind.
+m = input.string("EMA", "Type", options = ["SMA", "EMA"], tooltip = "Average", inline = "a", group = "G")
+n = input.int(3, "Len", options = [3, 5], inline = "a", confirm = false, display = display.none)
+x = input.float(1.5, "Mult", step = 0.5, inline = "b", display = display.data_window)
+b = input.bool(true, "On", tooltip = "Toggle", confirm = false)
+s = input.source(close, "Src", inline = "c", display = display.none)
+log.info(m + "|" + str.tostring(n) + "|" + str.tostring(x) + "|" + str.tostring(b) + "|" + str.tostring(s))
+
+// Expected output:
+// EMA|3|1.5|true|301

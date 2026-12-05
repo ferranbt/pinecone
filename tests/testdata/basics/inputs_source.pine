@@ -1,0 +1,11 @@
+//@version=6
+indicator("basics/inputs_source")
+// Skip PineTS: input overrides are a host feature (our `// Inputs:` directive).
+// A source input follows its override; one without an override keeps its default.
+// Inputs: {"Src": "high"}
+s = input.source(close, "Src")
+t = input.source(close, "Other")
+log.info(str.tostring(s) + "|" + str.tostring(t))
+
+// Expected output:
+// 304|301
