@@ -1,0 +1,11 @@
+//@version=5
+indicator("ta/tr_value")
+// `ta.tr` is also a value (no parentheses), the same as `ta.tr(false)`.
+
+// Bars: 2
+
+log.info(str.tostring(ta.tr) + " " + str.tostring(ta.tr(false)))
+
+// Expected output:
+// NaN NaN
+// 10 10

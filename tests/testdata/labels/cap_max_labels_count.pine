@@ -1,0 +1,14 @@
+//@version=5
+indicator("labels/cap_max_labels_count", max_labels_count = 120)
+// max_labels_count raises the cap: the first label survives where the default of 50 would evict it.
+// Bars: 100
+
+var first = label.new(bar_index, high, "first")
+if bar_index > 0
+    label.new(bar_index, high, "x")
+
+if barstate.islast
+    log.info(label.get_text(first))
+
+// Expected output:
+// first
