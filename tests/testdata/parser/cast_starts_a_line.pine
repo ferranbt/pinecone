@@ -1,0 +1,17 @@
+//@version=6
+indicator("parser/cast_starts_a_line")
+// A line may begin with a cast, such as float(na).
+
+// Bars: 1
+
+f(int n) =>
+    if n < 0
+        float(na)
+    else
+        float(n) * 2
+log.info(str.tostring(f(3)))
+log.info(str.tostring(f(-1)))
+
+// Expected output:
+// 6
+// NaN

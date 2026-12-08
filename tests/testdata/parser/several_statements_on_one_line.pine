@@ -1,0 +1,17 @@
+//@version=6
+indicator("parser/several_statements_on_one_line")
+// Declarations and assignments may share a line, separated by commas.
+
+// Bars: 1
+
+f(series float src, simple int len) =>
+    var int n = 0, var float total = 0.0
+    n += 1, total += src
+    total / n + len * 0
+float a = 1.0, float b = 2.0
+log.info(str.tostring(a + b))
+log.info(str.tostring(f(close, 3) > 0))
+
+// Expected output:
+// 3
+// true

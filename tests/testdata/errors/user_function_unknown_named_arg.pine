@@ -1,0 +1,8 @@
+//@version=6
+indicator("errors/user_function_unknown_named_arg")
+// A named argument must match a parameter.
+
+f(a) => a
+plot(f(nope = 1))
+
+// Expected error: Unknown argument 'nope'

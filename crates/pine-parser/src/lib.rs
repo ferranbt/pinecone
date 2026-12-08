@@ -574,7 +574,10 @@ impl Parser {
         // `int(...)` / `float(...)` starting a line is a cast (a function's `float(na)` result),
         // not a declaration.
         let cast = matches!(self.peek().typ, TokenType::Int | TokenType::Float)
-            && self.tokens.get(self.current + 1).is_some_and(|t| t.typ == TokenType::LParen);
+            && self
+                .tokens
+                .get(self.current + 1)
+                .is_some_and(|t| t.typ == TokenType::LParen);
 
         // Check for type-annotated declaration without var: int x = ..., float y = ..., int[] x = ...
         if !cast && self.match_token(&[TokenType::Int, TokenType::Float]) {
