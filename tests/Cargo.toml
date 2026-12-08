@@ -12,6 +12,10 @@ path = "integration.rs"
 name = "corpus"
 path = "corpus.rs"
 
+[[test]]
+name = "compat"
+path = "compat.rs"
+
 [dependencies]
 pine-lang.workspace = true
 pine-interpreter.workspace = true
