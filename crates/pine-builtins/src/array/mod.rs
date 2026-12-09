@@ -21,7 +21,18 @@ impl<O: PineOutput> ArrayNew<O> {
         // A built-in element type, or any declared user-defined type.
         let is_builtin = matches!(
             self.element_type.as_str(),
-            "int" | "float" | "string" | "bool" | "color"
+            "int"
+                | "float"
+                | "string"
+                | "bool"
+                | "color"
+                | "box"
+                | "line"
+                | "label"
+                | "linefill"
+                | "table"
+                | "polyline"
+                | "chart.point"
         );
         if !is_builtin && !ctx.is_user_type(&self.element_type) {
             return Err(RuntimeError::TypeError(format!(
