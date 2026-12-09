@@ -438,7 +438,7 @@ pub fn register<O: PineOutput>(version: PineVersion) -> HashMap<String, Value<O>
     // Constants.
     math_ns.insert("pi".to_string(), Value::Number(std::f64::consts::PI));
     math_ns.insert("e".to_string(), Value::Number(std::f64::consts::E));
-    math_ns.insert("phi".to_string(), Value::Number(1.618_033_988_749_895));
+    math_ns.insert("phi".to_string(), Value::Number(std::f64::consts::GOLDEN_RATIO));
     math_ns.insert("rphi".to_string(), Value::Number(0.618_033_988_749_895));
 
     // Single-argument functions
