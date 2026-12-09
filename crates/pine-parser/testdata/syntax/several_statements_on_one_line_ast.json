@@ -1,0 +1,157 @@
+[
+  {
+    "VarDecl": {
+      "name": "f",
+      "type_annotation": null,
+      "initializer": {
+        "Function": {
+          "params": [
+            {
+              "type_qualifier": "Series",
+              "type_annotation": "float",
+              "name": "src"
+            },
+            {
+              "type_qualifier": "Simple",
+              "type_annotation": "int",
+              "name": "len"
+            }
+          ],
+          "body": [
+            {
+              "VarDecl": {
+                "name": "n",
+                "type_annotation": "int",
+                "initializer": {
+                  "Literal": {
+                    "Int": 0
+                  }
+                },
+                "var_kind": "Var"
+              }
+            },
+            {
+              "VarDecl": {
+                "name": "total",
+                "type_annotation": "float",
+                "initializer": {
+                  "Literal": {
+                    "Number": 0.0
+                  }
+                },
+                "var_kind": "Var"
+              }
+            },
+            {
+              "Assignment": {
+                "target": {
+                  "Variable": {
+                    "name": "n"
+                  }
+                },
+                "value": {
+                  "Binary": {
+                    "left": {
+                      "Variable": {
+                        "name": "n"
+                      }
+                    },
+                    "op": "Add",
+                    "right": {
+                      "Literal": {
+                        "Int": 1
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "Assignment": {
+                "target": {
+                  "Variable": {
+                    "name": "total"
+                  }
+                },
+                "value": {
+                  "Binary": {
+                    "left": {
+                      "Variable": {
+                        "name": "total"
+                      }
+                    },
+                    "op": "Add",
+                    "right": {
+                      "Variable": {
+                        "name": "src"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "Expression": {
+                "Binary": {
+                  "left": {
+                    "Binary": {
+                      "left": {
+                        "Variable": {
+                          "name": "total"
+                        }
+                      },
+                      "op": "Div",
+                      "right": {
+                        "Variable": {
+                          "name": "n"
+                        }
+                      }
+                    }
+                  },
+                  "op": "Add",
+                  "right": {
+                    "Binary": {
+                      "left": {
+                        "Variable": {
+                          "name": "len"
+                        }
+                      },
+                      "op": "Mul",
+                      "right": {
+                        "Literal": {
+                          "Int": 0
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "VarDecl": {
+      "name": "a",
+      "type_annotation": "float",
+      "initializer": {
+        "Literal": {
+          "Number": 1.0
+        }
+      }
+    }
+  },
+  {
+    "VarDecl": {
+      "name": "b",
+      "type_annotation": "float",
+      "initializer": {
+        "Literal": {
+          "Number": 2.0
+        }
+      }
+    }
+  }
+]

@@ -1,0 +1,12 @@
+//@version=6
+indicator("log/info_format_args")
+// log.info(formatString, arg0, …) formats its message like str.format.
+
+// Bars: 1
+
+log.info("close {0}, {1} and {{braces}}", close, "text")
+log.warning("{1} before {0}", "b", "a")
+
+// Expected output:
+// close 301, text and {braces}
+// a before b

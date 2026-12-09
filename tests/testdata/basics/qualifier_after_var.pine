@@ -1,0 +1,11 @@
+//@version=6
+indicator("basics/qualifier_after_var")
+// A type qualifier may follow `var`.
+
+// Bars: 1
+
+var simple float p = 2.5
+log.info(str.tostring(p))
+
+// Expected output:
+// 2.5

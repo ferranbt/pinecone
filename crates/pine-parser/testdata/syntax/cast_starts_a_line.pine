@@ -1,0 +1,8 @@
+//@version=6
+
+// A line may begin with a cast, such as float(na).
+f(int n) =>
+    if n < 0
+        float(na)
+    else
+        float(n) * 2

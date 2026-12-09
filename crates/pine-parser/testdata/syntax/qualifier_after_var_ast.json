@@ -1,0 +1,15 @@
+[
+  {
+    "VarDecl": {
+      "name": "p",
+      "type_qualifier": "Simple",
+      "type_annotation": "float",
+      "initializer": {
+        "Literal": {
+          "Number": 2.5
+        }
+      },
+      "var_kind": "Var"
+    }
+  }
+]

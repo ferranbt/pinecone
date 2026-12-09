@@ -19,6 +19,21 @@ pub fn register<O: PineOutput + LogOutput>() -> Value<O> {
     for (name, level) in levels {
         let log_fn: pine_interpreter::BuiltinFn<O> = Rc::new(move |ctx, func_call| {
             let msg = format_message(name, func_call.args.first())?;
+            // `log.info(formatString, arg0, arg1, …)` formats like str.format.
+            let args: Vec<Value<O>> = func_call
+                .args
+                .iter()
+                .skip(1)
+                .filter_map(|a| match a {
+                    EvaluatedArg::Positional(v) => Some(v.clone()),
+                    EvaluatedArg::Named { .. } => None,
+                })
+                .collect();
+            let msg = if args.is_empty() {
+                msg
+            } else {
+                crate::str::format_with(&msg, &args)
+            };
             ctx.output.add_log(level, msg);
             Ok(Value::Na)
         });

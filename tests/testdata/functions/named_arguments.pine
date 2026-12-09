@@ -1,0 +1,16 @@
+//@version=6
+indicator("functions/named_arguments")
+// Skip PineTS: PineTS does not support named arguments to user-defined functions (ours=36, PineTS=NaN)
+// User functions take named arguments, mixed with positional ones and defaults.
+
+// Bars: 1
+
+f(a, b = 10, c = 100) => a + b * 2 + c * 3
+log.info(str.tostring(f(1, c = 5)))
+log.info(str.tostring(f(b = 2, a = 1)))
+log.info(str.tostring(f(1, 2, 3)))
+
+// Expected output:
+// 36
+// 305
+// 14

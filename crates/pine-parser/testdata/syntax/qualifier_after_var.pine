@@ -1,0 +1,4 @@
+//@version=6
+
+// A type qualifier may follow `var`.
+var simple float p = 2.5

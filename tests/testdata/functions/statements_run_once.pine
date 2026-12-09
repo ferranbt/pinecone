@@ -1,0 +1,16 @@
+//@version=6
+indicator("functions/statements_run_once")
+// Expression statements in a function body run once per call.
+
+// Bars: 3
+
+var a = array.new_float()
+f() =>
+    array.push(a, 1.0)
+    array.size(a)
+log.info(str.tostring(f()))
+
+// Expected output:
+// 1
+// 2
+// 3
