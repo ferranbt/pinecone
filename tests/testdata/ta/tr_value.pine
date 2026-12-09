@@ -1,5 +1,6 @@
 //@version=5
 indicator("ta/tr_value")
+// Skip PineTS: PineTS ignores handle_na on the first bar; the docs side with us
 // `ta.tr` is also a value (no parentheses), the same as `ta.tr(false)`.
 
 // Bars: 2
