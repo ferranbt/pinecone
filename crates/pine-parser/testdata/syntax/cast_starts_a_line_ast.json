@@ -1,0 +1,94 @@
+[
+  {
+    "VarDecl": {
+      "name": "f",
+      "type_annotation": null,
+      "initializer": {
+        "Function": {
+          "params": [
+            {
+              "type_annotation": "int",
+              "name": "n"
+            }
+          ],
+          "body": [
+            {
+              "If": {
+                "condition": {
+                  "Binary": {
+                    "left": {
+                      "Variable": {
+                        "name": "n"
+                      }
+                    },
+                    "op": "Less",
+                    "right": {
+                      "Literal": {
+                        "Int": 0
+                      }
+                    }
+                  }
+                },
+                "then_branch": [
+                  {
+                    "Expression": {
+                      "Call": {
+                        "callee": {
+                          "Variable": {
+                            "name": "float"
+                          }
+                        },
+                        "args": [
+                          {
+                            "Positional": {
+                              "Literal": "Na"
+                            }
+                          }
+                        ],
+                        "id": 1
+                      }
+                    }
+                  }
+                ],
+                "else_if_branches": [],
+                "else_branch": [
+                  {
+                    "Expression": {
+                      "Binary": {
+                        "left": {
+                          "Call": {
+                            "callee": {
+                              "Variable": {
+                                "name": "float"
+                              }
+                            },
+                            "args": [
+                              {
+                                "Positional": {
+                                  "Variable": {
+                                    "name": "n"
+                                  }
+                                }
+                              }
+                            ],
+                            "id": 2
+                          }
+                        },
+                        "op": "Mul",
+                        "right": {
+                          "Literal": {
+                            "Int": 2
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+]

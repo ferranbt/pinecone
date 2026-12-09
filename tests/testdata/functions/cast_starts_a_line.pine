@@ -1,5 +1,5 @@
 //@version=6
-indicator("parser/cast_starts_a_line")
+indicator("functions/cast_starts_a_line")
 // A line may begin with a cast, such as float(na).
 
 // Bars: 1

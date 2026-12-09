@@ -1,5 +1,5 @@
 //@version=6
-indicator("parser/qualifier_after_var")
+indicator("basics/qualifier_after_var")
 // A type qualifier may follow `var`.
 
 // Bars: 1

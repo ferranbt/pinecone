@@ -1,0 +1,8 @@
+//@version=6
+
+// Declarations and assignments may share a line, separated by commas.
+f(series float src, simple int len) =>
+    var int n = 0, var float total = 0.0
+    n += 1, total += src
+    total / n + len * 0
+float a = 1.0, float b = 2.0

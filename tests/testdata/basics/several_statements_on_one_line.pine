@@ -1,5 +1,5 @@
 //@version=6
-indicator("parser/several_statements_on_one_line")
+indicator("basics/several_statements_on_one_line")
 // Declarations and assignments may share a line, separated by commas.
 
 // Bars: 1
