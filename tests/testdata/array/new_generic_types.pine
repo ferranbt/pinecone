@@ -1,0 +1,55 @@
+//@version=6
+indicator("array/new_generic_types", overlay = true)
+// array.new<T>() accepts every built-in element type, the drawing types and user-defined types.
+
+// Bars: 1
+
+type Point
+    float x
+    float y
+
+ints = array.new<int>(2, 1)
+floats = array.new<float>(2, 1.5)
+strings = array.new<string>(2, "a")
+bools = array.new<bool>(2, true)
+colors = array.new<color>(2, color.red)
+points = array.new<Point>()
+boxes = array.new<box>()
+lines = array.new<line>()
+labels = array.new<label>()
+linefills = array.new<linefill>()
+tables = array.new<table>()
+polylines = array.new<polyline>()
+
+array.push(points, Point.new(1.0, 2.0))
+array.push(boxes, box.new(bar_index - 1, high, bar_index, low))
+array.push(lines, line.new(bar_index - 1, low, bar_index, high))
+array.push(labels, label.new(bar_index, high, "x"))
+array.push(tables, table.new(position.top_right, 1, 1))
+
+log.info(str.tostring(array.size(ints)))
+log.info(str.tostring(array.size(floats)))
+log.info(str.tostring(array.size(strings)))
+log.info(str.tostring(array.size(bools)))
+log.info(str.tostring(array.size(colors)))
+log.info(str.tostring(array.size(points)))
+log.info(str.tostring(array.size(boxes)))
+log.info(str.tostring(array.size(lines)))
+log.info(str.tostring(array.size(labels)))
+log.info(str.tostring(array.size(linefills)))
+log.info(str.tostring(array.size(tables)))
+log.info(str.tostring(array.size(polylines)))
+
+// Expected output:
+// 2
+// 2
+// 2
+// 2
+// 2
+// 1
+// 1
+// 1
+// 1
+// 0
+// 1
+// 0
