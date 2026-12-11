@@ -23,6 +23,7 @@ use pine_ast::Program;
 use pine_core::{Bar, Data, PineVersion, Timeframe, VersionError};
 use pine_core::{FullPineOutput, PineOutput};
 use pine_diagnostics::Diagnostic;
+pub use pine_interpreter::ExecutionLimits;
 use pine_interpreter::{Interpreter, RuntimeError, Value};
 use pine_lexer::{Lexer, LexerError};
 use pine_parser::{Parser, ParserError};
@@ -187,6 +188,7 @@ pub struct ScriptBuilder<O: PineOutput> {
     data: Option<Data>,
     bar_count: Option<usize>,
     broker_factory: Option<Box<dyn pine_broker::BrokerFactory>>,
+    limits: ExecutionLimits,
 }
 
 impl<O: PineOutput> ScriptBuilder<O> {
@@ -202,7 +204,15 @@ impl<O: PineOutput> ScriptBuilder<O> {
             data: None,
             bar_count: None,
             broker_factory: None,
+            limits: ExecutionLimits::default(),
         }
+    }
+
+    /// Bound the work the script may do (loop iterations and wall time per
+    /// bar, and a cancel flag). Defaults to [`ExecutionLimits::default`].
+    pub fn with_limits(mut self, limits: ExecutionLimits) -> Self {
+        self.limits = limits;
+        self
     }
 
     /// Host overrides for the script's `input.*` calls, keyed by input title.
@@ -347,6 +357,7 @@ impl<O: PineOutput> ScriptBuilder<O> {
         interpreter.per_bar_advances = advances.pre;
         interpreter.per_bar_post_advances = advances.post;
         interpreter.inputs = self.inputs;
+        interpreter.limits = self.limits;
 
         Ok(Script {
             program,
@@ -387,6 +398,16 @@ impl<O: PineOutput> Script<O> {
         }
 
         self.interpreter.execute(&self.program).map_err(Error::from)
+    }
+
+    /// The strategy's backtest so far, or `None` for an indicator (or a
+    /// strategy before its first bar). For hosts that feed bars one at a time
+    /// with [`Script::execute`].
+    pub fn backtest(&self) -> Option<Backtest> {
+        self.interpreter
+            .broker
+            .as_ref()
+            .map(|broker| broker.backtest())
     }
 
     pub fn run_fn<F>(mut self, mut on_output: F) -> Result<(), Error>

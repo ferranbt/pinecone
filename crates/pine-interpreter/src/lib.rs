@@ -70,6 +70,20 @@ fn numeric_op<O: PineOutput>(
     }
 }
 
+/// The longest string a script may build, in bytes.
+pub const MAX_STRING_LEN: usize = 1 << 20;
+
+/// Reject building a string longer than [`MAX_STRING_LEN`], so repeated
+/// concatenation cannot exhaust memory.
+pub fn check_string_len(len: usize) -> Result<(), RuntimeError> {
+    if len > MAX_STRING_LEN {
+        return Err(RuntimeError::UserError(format!(
+            "String is too long: {len} bytes, the maximum is {MAX_STRING_LEN}"
+        )));
+    }
+    Ok(())
+}
+
 #[derive(Error, Debug)]
 pub enum RuntimeError {
     #[error("Variable '{0}' not found")]
@@ -101,6 +115,59 @@ pub enum RuntimeError {
 
     #[error("{0}")]
     UserError(String),
+
+    #[error("Loop limit exceeded: more than {0} loop iterations on a single bar")]
+    LoopLimitExceeded(u64),
+
+    #[error("Time limit exceeded: a single bar ran longer than {0} ms")]
+    TimeLimitExceeded(u128),
+
+    #[error("Execution cancelled")]
+    Cancelled,
+}
+
+/// Bounds on how much work a script may do, so a host can run untrusted
+/// scripts without a runaway loop wedging the thread it runs on.
+///
+/// Loop iterations are counted across every loop a bar executes. The time
+/// limit and the cancel flag are checked at the start of each bar and every
+/// [`ExecutionLimits::CHECK_INTERVAL`] loop iterations, so they stay cheap
+/// while still stopping a tight loop promptly.
+#[derive(Clone, Debug)]
+pub struct ExecutionLimits {
+    /// Maximum loop iterations (all `for`/`for…in`/`while` loops combined) on
+    /// a single bar. `None` disables the limit.
+    pub max_loop_iterations_per_bar: Option<u64>,
+    /// Maximum wall time a single bar may run. `None` disables the limit.
+    pub max_bar_duration: Option<std::time::Duration>,
+    /// Set from another thread to stop the script at the next check.
+    pub cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+}
+
+impl ExecutionLimits {
+    /// Loop iterations between checks of the clock and the cancel flag.
+    pub const CHECK_INTERVAL: u64 = 64;
+
+    /// No limits: the historical behaviour.
+    pub fn unlimited() -> Self {
+        Self {
+            max_loop_iterations_per_bar: None,
+            max_bar_duration: None,
+            cancel: None,
+        }
+    }
+}
+
+impl Default for ExecutionLimits {
+    /// A generous iteration cap that legitimate scripts never reach, so an
+    /// accidental infinite loop fails instead of hanging. No time limit.
+    fn default() -> Self {
+        Self {
+            max_loop_iterations_per_bar: Some(1_000_000),
+            max_bar_duration: None,
+            cancel: None,
+        }
+    }
 }
 
 /// Control flow signals for loops
@@ -210,6 +277,20 @@ impl<O: PineOutput> From<Num> for Value<O> {
 /// on its level does not flip.
 pub fn close_enough(a: f64, b: f64) -> bool {
     (a - b).abs() <= 1e-10 * a.abs().max(b.abs())
+}
+
+/// A `#RRGGBB` or `#RRGGBBAA` literal. Pine's alpha byte (FF opaque) becomes its 0-100
+/// transparency (0 opaque).
+pub fn hex_color(hex: &str) -> Option<Color> {
+    let digits = hex.strip_prefix('#')?;
+    let byte = |i: usize| u8::from_str_radix(digits.get(i..i + 2)?, 16).ok();
+    let (r, g, b) = (byte(0)?, byte(2)?, byte(4)?);
+    let t = match digits.len() {
+        6 => 0,
+        8 => ((255 - u32::from(byte(6)?)) * 100 + 127) / 255,
+        _ => return None,
+    };
+    Some(Color::new(r, g, b, t as u8))
 }
 
 impl<O: PineOutput> Value<O> {
@@ -586,6 +667,16 @@ pub struct Interpreter<O: PineOutput> {
     pub per_bar_post_advances: Vec<PerBarAdvance<O>>,
     /// Host-supplied `input.*` overrides, keyed by the input's title.
     pub inputs: HashMap<String, pine_core::InputValue>,
+    /// Work bounds for untrusted scripts. See [`ExecutionLimits`].
+    pub limits: ExecutionLimits,
+    /// Loop iterations run so far on the current bar.
+    loop_iterations: u64,
+    /// When the current bar started, for the time limit.
+    bar_started: Option<std::time::Instant>,
+    /// Line id behind each `hline` call, by its order on the bar.
+    hline_ids: Vec<usize>,
+    /// How many `hline` calls the current bar has made.
+    hline_seq: usize,
 }
 
 /// The builtin namespace whose functions back a value's method syntax, e.g.
@@ -633,7 +724,63 @@ impl<O: PineOutput> Interpreter<O> {
             per_bar_advances: Vec::new(),
             per_bar_post_advances: Vec::new(),
             inputs: HashMap::new(),
+            limits: ExecutionLimits::default(),
+            loop_iterations: 0,
+            bar_started: None,
+            hline_ids: Vec::new(),
+            hline_seq: 0,
         }
+    }
+
+    /// Fail if the cancel flag is set or the current bar is over its time
+    /// budget.
+    fn check_cancel_and_deadline(&self) -> Result<(), RuntimeError> {
+        if let Some(cancel) = &self.limits.cancel {
+            if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(RuntimeError::Cancelled);
+            }
+        }
+        if let (Some(max), Some(started)) = (self.limits.max_bar_duration, self.bar_started) {
+            if started.elapsed() > max {
+                return Err(RuntimeError::TimeLimitExceeded(max.as_millis()));
+            }
+        }
+        Ok(())
+    }
+
+    /// Count one loop iteration against the bar's budget.
+    #[inline]
+    fn tick_loop(&mut self) -> Result<(), RuntimeError> {
+        self.loop_iterations += 1;
+        if let Some(max) = self.limits.max_loop_iterations_per_bar {
+            if self.loop_iterations > max {
+                return Err(RuntimeError::LoopLimitExceeded(max));
+            }
+        }
+        if self
+            .loop_iterations
+            .is_multiple_of(ExecutionLimits::CHECK_INTERVAL)
+        {
+            self.check_cancel_and_deadline()?;
+        }
+        Ok(())
+    }
+
+    /// The id an `hline` call should reuse. `hline` is a declaration, not a
+    /// per-bar drawing: the Nth `hline` executed on a bar is the same line as
+    /// the Nth on every other bar, so it must not add a new line each bar.
+    pub fn next_hline_slot(&mut self) -> (usize, Option<usize>) {
+        let slot = self.hline_seq;
+        self.hline_seq += 1;
+        (slot, self.hline_ids.get(slot).copied())
+    }
+
+    /// Record the line id created for `hline` slot `slot`.
+    pub fn set_hline_id(&mut self, slot: usize, id: usize) {
+        if slot >= self.hline_ids.len() {
+            self.hline_ids.resize(slot + 1, usize::MAX);
+        }
+        self.hline_ids[slot] = id;
     }
 
     /// A host-supplied `input.*` override for `title`, if any. An empty title
@@ -679,6 +826,12 @@ impl<O: PineOutput> Interpreter<O> {
         self.output.clear();
         // A new bar: stateful builtins may advance their state again.
         self.bar_seq += 1;
+        self.loop_iterations = 0;
+        self.hline_seq = 0;
+        if self.limits.max_bar_duration.is_some() {
+            self.bar_started = Some(std::time::Instant::now());
+        }
+        self.check_cancel_and_deadline()?;
 
         for advance in self.per_bar_advances.clone() {
             advance(self);
@@ -1393,6 +1546,7 @@ impl<O: PineOutput> Interpreter<O> {
 
     /// Execute loop body, handling break/continue
     fn execute_loop_body(&mut self, body: &[Stmt]) -> Result<LoopControl, RuntimeError> {
+        self.tick_loop()?;
         for stmt in body {
             match stmt {
                 Stmt::Break { .. } => return Ok(LoopControl::Break),
@@ -1822,7 +1976,9 @@ impl<O: PineOutput> Interpreter<O> {
             Literal::String(s) => Value::String(s.clone()),
             Literal::Bool(b) => Value::Bool(*b),
             Literal::Na => Value::Na,
-            Literal::HexColor(hex) => Value::String(hex.clone()),
+            Literal::HexColor(hex) => {
+                hex_color(hex).map_or_else(|| Value::String(hex.clone()), Value::Color)
+            }
         }
     }
 
@@ -1836,11 +1992,9 @@ impl<O: PineOutput> Interpreter<O> {
             BinOp::Add => {
                 // String concatenation or numeric addition
                 if matches!(left, Value::String(_)) || matches!(right, Value::String(_)) {
-                    Ok(Value::String(format!(
-                        "{}{}",
-                        left.as_string()?,
-                        right.as_string()?
-                    )))
+                    let (a, b) = (left.as_string()?, right.as_string()?);
+                    check_string_len(a.len() + b.len())?;
+                    Ok(Value::String(format!("{a}{b}")))
                 } else {
                     numeric_op(left, right, |a, b| Some(a + b))
                 }

@@ -385,7 +385,19 @@ impl<O: PineOutput + LineOutput> Hline<O> {
             style: self.linestyle,
             width: self.linewidth,
         };
+        // `hline` declares a line once; re-running it on later bars updates
+        // that same line rather than drawing another one per bar.
+        let (slot, existing) = ctx.next_hline_slot();
+        if let Some(id) = existing {
+            if let Some(current) = ctx.output.get_line_mut(id) {
+                *current = line;
+                return Ok(Value::Number(id as f64));
+            }
+        }
         let id = ctx.output.add_line(line);
+        // Not a drawing: never collected by `max_lines_count`.
+        ctx.output.pin_line(id);
+        ctx.set_hline_id(slot, id);
         Ok(Value::Number(id as f64))
     }
 }

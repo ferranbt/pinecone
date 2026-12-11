@@ -1,0 +1,9 @@
+//@version=5
+indicator("matrix/error_concat_too_large")
+// Concatenating past the cap fails too.
+
+a = matrix.new<float>(600, 100, 0.0)
+b = matrix.new<float>(500, 100, 0.0)
+matrix.concat(a, b)
+
+// Expected error: Matrix is too large: 1100x100 = 110000 elements, the maximum is 100000

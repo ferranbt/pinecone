@@ -1,0 +1,14 @@
+//@version=5
+indicator("labels/delete_frees_slot", max_labels_count = 5)
+// Deleted labels no longer count against the cap, so creating and deleting labels never evicts a live one.
+// Bars: 100
+
+var keep = label.new(bar_index, high, "keep")
+tmp = label.new(bar_index, high, "tmp")
+label.delete(tmp)
+
+if barstate.islast
+    log.info(label.get_text(keep))
+
+// Expected output:
+// keep

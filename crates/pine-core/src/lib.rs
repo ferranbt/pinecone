@@ -9,12 +9,13 @@ mod version;
 pub use bar::{Bar, Data, Ohlcv};
 pub use library::{DirLoader, FileResolver, LibraryLoader};
 pub use output::{
-    AlertCondition, AlertConditionOutput, BoxOutput, Color, DefaultPineOutput, DrawingOutput,
-    Extend, FillObject, FillOutput, Frequency, FullPineOutput, GlobalContext, GlobalOutput, HAlign,
-    Indicator, Input, InputOutput, InputValue, Label, LabelOutput, LabelStyle, Library, LineObject,
-    LineOutput, LineStyle, LinefillObject, LogEntry, LogLevel, LogOutput, MetadataOutput, PineBox,
-    PineOutput, Plot, PlotOutput, Plotarrow, Plotbar, Plotcandle, Plotchar, Plotshape,
-    PolylineObject, Size, Table, TableCell, TableOutput, XLoc, YLoc,
+    AlertCondition, AlertConditionOutput, BoxOutput, Color, DefaultPineOutput, DrawingLimits,
+    DrawingOutput, Extend, FillObject, FillOutput, Frequency, FullPineOutput, GlobalContext,
+    GlobalOutput, HAlign, Indicator, Input, InputOutput, InputValue, Label, LabelOutput,
+    LabelStyle, Library, LineObject, LineOutput, LineStyle, LinefillObject, LogEntry, LogLevel,
+    LogOutput, MetadataOutput, PineBox, PineOutput, Plot, PlotOutput, Plotarrow, Plotbar,
+    Plotcandle, Plotchar, Plotshape, PolylineObject, Size, Table, TableCell, TableOutput, XLoc,
+    YLoc, DEFAULT_MAX_DRAWINGS, MAX_DRAWINGS_LIMIT,
 };
 pub use series_buffer::{SeriesBuffer, MAX_LOOKBACK};
 pub use syminfo::SymInfo;

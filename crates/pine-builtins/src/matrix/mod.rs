@@ -6,6 +6,19 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+/// TradingView's maximum number of elements in a matrix.
+pub const MAX_MATRIX_ELEMENTS: usize = 100_000;
+
+fn check_matrix_size(rows: usize, columns: usize) -> Result<(), RuntimeError> {
+    let elements = rows.saturating_mul(columns);
+    if elements > MAX_MATRIX_ELEMENTS {
+        return Err(RuntimeError::UserError(format!(
+            "Matrix is too large: {rows}x{columns} = {elements} elements, the maximum is {MAX_MATRIX_ELEMENTS}"
+        )));
+    }
+    Ok(())
+}
+
 /// matrix.new<type>() - Creates a new typed matrix
 #[derive(BuiltinFunction)]
 #[builtin(name = "matrix.new", type_params = 1)]
@@ -24,6 +37,7 @@ impl<O: PineOutput> MatrixNew<O> {
     fn execute(&self, ctx: &mut Interpreter<O>) -> Result<Value<O>, RuntimeError> {
         let rows = self.rows as usize;
         let columns = self.columns as usize;
+        check_matrix_size(rows, columns)?;
 
         // A built-in element type, or any declared user-defined type.
         let is_builtin = matches!(
@@ -270,6 +284,7 @@ impl<O: PineOutput> MatrixAddRow<O> {
         if row_idx > matrix_ref.len() {
             return Err(RuntimeError::IndexOutOfBounds(row_idx));
         }
+        check_matrix_size(matrix_ref.len() + 1, cols.max(new_row.len()))?;
 
         matrix_ref.insert(row_idx, new_row);
         Ok(Value::Na)
@@ -308,6 +323,8 @@ impl<O: PineOutput> MatrixAddCol<O> {
             }
         };
 
+        let cols = matrix_ref.first().map_or(0, Vec::len);
+        check_matrix_size(matrix_ref.len(), cols + 1)?;
         for (i, row) in matrix_ref.iter_mut().enumerate() {
             if col_idx > row.len() {
                 return Err(RuntimeError::IndexOutOfBounds(col_idx));
@@ -1095,6 +1112,7 @@ impl<O: PineOutput> MatrixConcat<O> {
                 "matrix.concat: column counts differ".to_string(),
             ));
         }
+        check_matrix_size(a.len() + tail.len(), cols)?;
         a.extend(tail);
         drop(a);
         Ok(self.id1.clone())

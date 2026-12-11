@@ -50,7 +50,36 @@ pub fn register<O: PineOutput>(
     );
 
     // Volatility
-    ta_ns.insert("tr".to_string(), TaTr::builtin_value::<O>());
+    // `ta.tr` is both the current bar's true range (the usual use, `ta.sma(ta.tr, n)`) and a
+    // function `ta.tr(handle_na)`.
+    ta_ns.insert(
+        "tr".to_string(),
+        Value::Object {
+            type_name: "ta.tr".to_string(),
+            fields: Rc::new(RefCell::new(HashMap::new())),
+            call: Some(Builtin {
+                call: TaTr::builtin_fn::<O>(),
+                signature: TaTr::signature(),
+            }),
+            value: Some(Rc::new(|ctx| {
+                let (Some(high), Some(low)) = (series_now(ctx, "high"), series_now(ctx, "low"))
+                else {
+                    return Ok(Value::Na);
+                };
+                // `close[1]`: the interpreter keeps built-in series' history by name.
+                let previous_close = ctx
+                    .user_series_history
+                    .get("close")
+                    .and_then(|history| history.get(0))
+                    .and_then(|value| value.as_number().ok())
+                    .filter(|close| close.is_finite());
+                // Bare `ta.tr` is `ta.tr(false)`: na until there is a previous close.
+                Ok(previous_close
+                    .and_then(|close| volatility::true_range(high, low, Some(close)))
+                    .map_or(Value::Na, Value::Number))
+            })),
+        },
+    );
     ta_ns.insert("atr".to_string(), TaAtr::builtin_value::<O>());
     ta_ns.insert("bb".to_string(), TaBb::builtin_value::<O>());
     ta_ns.insert("bbw".to_string(), TaBbw::builtin_value::<O>());

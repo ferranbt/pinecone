@@ -1,0 +1,7 @@
+//@version=6
+indicator("str/error_repeat_too_long")
+// str.repeat is capped at 1 MiB like any other string.
+
+s = str.repeat("ab", 600000)
+
+// Expected error: String is too long: 1200000 bytes, the maximum is 1048576

@@ -9,7 +9,7 @@ use std::rc::Rc;
 ///
 /// `previous_close` is `None` on the first bar, where Pine falls back to
 /// `high - low` unless `handle_na` asks for na instead.
-fn true_range(high: f64, low: f64, previous_close: Option<f64>) -> Option<f64> {
+pub(crate) fn true_range(high: f64, low: f64, previous_close: Option<f64>) -> Option<f64> {
     match previous_close {
         Some(close) => Some(
             (high - low)
@@ -49,9 +49,10 @@ impl TaTr {
         let (high, low, close) = hlc(ctx)?;
         let previous_close = self.previous_close.replace(close);
 
-        // With no previous close, `handle_na = true` asks for na rather than
-        // falling back to the bar's own range.
-        if previous_close.is_none() && self.handle_na {
+        // As TradingView documents it: with no previous close, `handle_na =
+        // true` falls back to the bar's own range (what `ta.atr` uses), and
+        // `false` (the default, and bare `ta.tr`) is na.
+        if previous_close.is_none() && !self.handle_na {
             return Ok(Value::Na);
         }
 
