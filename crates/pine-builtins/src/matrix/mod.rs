@@ -1,3 +1,4 @@
+use crate::array::stored;
 use nalgebra::DMatrix;
 use pine_builtin_macro::BuiltinFunction;
 use pine_core::PineOutput;
@@ -56,7 +57,7 @@ impl<O: PineOutput> MatrixNew<O> {
         for _ in 0..rows {
             let mut row = Vec::with_capacity(columns);
             for _ in 0..columns {
-                row.push(self.initial_value.clone());
+                row.push(stored(&self.initial_value));
             }
             matrix_data.push(row);
         }
@@ -127,7 +128,7 @@ impl<O: PineOutput> MatrixSet<O> {
             return Err(RuntimeError::IndexOutOfBounds(col_idx));
         }
 
-        matrix_ref[row_idx][col_idx] = self.value.clone();
+        matrix_ref[row_idx][col_idx] = stored(&self.value);
         Ok(Value::Na)
     }
 }
@@ -213,7 +214,7 @@ impl<O: PineOutput> MatrixFill<O> {
         let mut matrix_ref = matrix.borrow_mut();
         for row in matrix_ref.iter_mut() {
             for cell in row.iter_mut() {
-                *cell = self.value.clone();
+                *cell = stored(&self.value);
             }
         }
 
