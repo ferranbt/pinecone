@@ -1,0 +1,19 @@
+//@version=6
+indicator("matrix/store_series_value")
+// Bars: 3
+// Storing a series such as `close` in a matrix keeps the bar's number
+// (issue #205).
+
+var x = matrix.new<float>(1, 2, close)
+
+if barstate.islast
+    log.info(str.tostring(matrix.avg(x)))
+    matrix.set(x, 0, 1, close)
+    log.info(array.join(matrix.row(x, 0), ","))
+    matrix.fill(x, close)
+    log.info(str.tostring(matrix.max(x)))
+
+// Expected output:
+// 299
+// 299,301
+// 301

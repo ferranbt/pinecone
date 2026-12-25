@@ -1,0 +1,32 @@
+//@version=6
+indicator("map/store_series_value")
+// Bars: 3
+// Putting a series such as `close` in a map keeps the bar's number, as a
+// value (new or replaced) and as a key (issue #205).
+
+var m = map.new<string, float>()
+map.put(m, "last", close)
+map.put(m, str.tostring(bar_index), close)
+
+var k = map.new<float, int>()
+map.put(k, close, 1)
+
+if barstate.islast
+    log.info(str.tostring(map.get(m, "last")))
+    log.info(str.tostring(array.sum(map.values(m))))
+    log.info(str.tostring(map.get(k, close)))
+    log.info(str.tostring(map.contains(k, close)))
+    log.info(str.tostring(array.includes(map.keys(k), close)))
+    log.info(str.tostring(array.sum(map.keys(k))))
+    log.info(str.tostring(map.remove(k, close)))
+    log.info(str.tostring(map.size(k)))
+
+// Expected output:
+// 301
+// 1201
+// 1
+// true
+// true
+// 900
+// 1
+// 2

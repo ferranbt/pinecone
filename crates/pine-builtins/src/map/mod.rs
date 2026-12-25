@@ -1,5 +1,6 @@
 //! The `map.*` namespace: an insertion-ordered key/value collection.
 
+use crate::array::stored;
 use pine_builtin_macro::BuiltinFunction;
 use pine_core::PineOutput;
 use pine_interpreter::{Interpreter, RuntimeError, Value};
@@ -47,10 +48,11 @@ struct MapGet<O: PineOutput> {
 
 impl<O: PineOutput> MapGet<O> {
     fn execute(&self, _ctx: &mut Interpreter<O>) -> Result<Value<O>, RuntimeError> {
+        let key = stored(&self.key);
         let data = as_map(&self.id)?.borrow();
         Ok(data
             .iter()
-            .find(|(k, _)| *k == self.key)
+            .find(|(k, _)| *k == key)
             .map(|(_, v)| v.clone())
             .unwrap_or(Value::Na))
     }
@@ -68,11 +70,12 @@ struct MapPut<O: PineOutput> {
 
 impl<O: PineOutput> MapPut<O> {
     fn execute(&self, _ctx: &mut Interpreter<O>) -> Result<Value<O>, RuntimeError> {
+        let key = stored(&self.key);
         let mut data = as_map(&self.id)?.borrow_mut();
-        if let Some(pair) = data.iter_mut().find(|(k, _)| *k == self.key) {
-            Ok(std::mem::replace(&mut pair.1, self.value.clone()))
+        if let Some(pair) = data.iter_mut().find(|(k, _)| *k == key) {
+            Ok(std::mem::replace(&mut pair.1, stored(&self.value)))
         } else {
-            data.push((self.key.clone(), self.value.clone()));
+            data.push((key, stored(&self.value)));
             Ok(Value::Na)
         }
     }
@@ -88,8 +91,9 @@ struct MapContains<O: PineOutput> {
 
 impl<O: PineOutput> MapContains<O> {
     fn execute(&self, _ctx: &mut Interpreter<O>) -> Result<Value<O>, RuntimeError> {
+        let key = stored(&self.key);
         let data = as_map(&self.id)?.borrow();
-        Ok(Value::Bool(data.iter().any(|(k, _)| *k == self.key)))
+        Ok(Value::Bool(data.iter().any(|(k, _)| *k == key)))
     }
 }
 
@@ -103,8 +107,9 @@ struct MapRemove<O: PineOutput> {
 
 impl<O: PineOutput> MapRemove<O> {
     fn execute(&self, _ctx: &mut Interpreter<O>) -> Result<Value<O>, RuntimeError> {
+        let key = stored(&self.key);
         let mut data = as_map(&self.id)?.borrow_mut();
-        match data.iter().position(|(k, _)| *k == self.key) {
+        match data.iter().position(|(k, _)| *k == key) {
             Some(index) => Ok(data.remove(index).1),
             None => Ok(Value::Na),
         }

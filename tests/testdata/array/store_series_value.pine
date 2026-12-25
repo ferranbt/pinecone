@@ -1,0 +1,43 @@
+//@version=6
+indicator("array/store_series_value")
+// Bars: 3
+// Storing a series such as `close` in an array keeps the bar's number, so the
+// reductions and join see it (issue #205).
+
+var d = array.new_float()
+array.push(d, close)
+
+if barstate.islast
+    log.info(str.tostring(array.size(d)))
+    log.info(str.tostring(array.sum(d)))
+    log.info(str.tostring(array.avg(d)))
+    log.info(str.tostring(array.max(d)))
+    log.info(array.join(d, ","))
+    log.info(str.tostring(array.includes(d, close)))
+    log.info(str.tostring(array.indexof(d, close)))
+    log.info(str.tostring(array.lastindexof(d, close)))
+
+    u = array.new_float(1, close)
+    array.unshift(u, close)
+    array.set(u, 1, close)
+    array.insert(u, 1, close)
+    log.info(str.tostring(array.sum(u)))
+
+    f = array.new_float(2, 0)
+    array.fill(f, close)
+    log.info(array.join(f, ","))
+
+    log.info(str.tostring(array.sum(array.from(close, close))))
+
+// Expected output:
+// 3
+// 900
+// 300
+// 301
+// 299,300,301
+// true
+// 2
+// 2
+// 903
+// 301,301
+// 602
