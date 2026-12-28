@@ -116,6 +116,13 @@ impl TaEma {
     ) -> Result<Value<O>, RuntimeError> {
         let length = self.length as usize;
 
+        // `na` inputs are ignored, as in `ta.rma`: they neither seed the window
+        // nor advance the recursion, so a source that starts `na` (an EMA of an
+        // SMA, say) still seeds from its first `length` non-`na` values.
+        if self.source.is_nan() {
+            return Ok(Value::Na);
+        }
+
         let Some(seed) = self.window.observe(self.source, length) else {
             return Ok(Value::Na);
         };
