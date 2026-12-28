@@ -153,6 +153,7 @@ where
         consts.insert(name, value);
     }
     let mut interpreter = Interpreter::<O>::new();
+    interpreter.version = version;
     interpreter.set_const_variables(consts);
 
     let _ = interpreter.execute(&program);
@@ -346,6 +347,7 @@ impl<O: PineOutput> ScriptBuilder<O> {
 
         // Create interpreter and load builtin namespace objects
         let mut interpreter = Interpreter::new();
+        interpreter.version = version;
         interpreter.library_loader = self.library_loader;
         interpreter.request_provider = self.request_provider.map(Rc::from);
         interpreter.chart_period = chart_period;

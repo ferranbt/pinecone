@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 use pine_ast::{Expr, Program, Stmt, VarKind};
 use pine_builtin_macro::BuiltinFunction;
-use pine_core::{Data, PineOutput, Timeframe};
+use pine_core::{Data, PineOutput, PineVersion, Timeframe};
 use pine_interpreter::{Interpreter, RuntimeError, Series, Value};
 
 /// One requested series, cached per call site so the secondary run happens once.
@@ -399,7 +399,7 @@ fn request_series<O: PineOutput>(
         .clone()
         .and_then(|provider| provider.request(symbol, timeframe).ok());
     data.map_or_else(Vec::new, |data| {
-        secondary_series(&ctx.snapshot(), expr, data)
+        secondary_series(&ctx.snapshot(), ctx.version, expr, data)
     })
 }
 
@@ -407,10 +407,12 @@ fn request_series<O: PineOutput>(
 /// (the chart's namespaces and builtins), taking its value at each bar's close.
 fn secondary_series<O: PineOutput>(
     base_vars: &HashMap<String, Value<O>>,
+    version: PineVersion,
     expr: &Expr,
     data: Data,
 ) -> Vec<(i64, Value<O>)> {
     let mut interp = Interpreter::<O>::new();
+    interp.version = version;
     for (name, value) in base_vars {
         interp.set_variable(name, value.clone());
     }

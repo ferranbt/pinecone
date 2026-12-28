@@ -4,7 +4,7 @@ mod signature;
 pub use num::Num;
 pub use signature::{BuiltinSignature, Param, ParamType};
 
-use pine_core::{Color, DefaultPineOutput, PineOutput, SeriesBuffer, MAX_LOOKBACK};
+use pine_core::{Color, DefaultPineOutput, PineOutput, PineVersion, SeriesBuffer, MAX_LOOKBACK};
 
 use pine_ast::{
     walk_expr, Argument, BinOp, Expr, Literal, MethodParam, Program, Stmt, TypeField, UnOp, Visitor,
@@ -758,6 +758,10 @@ pub struct Interpreter<O: PineOutput> {
     pub inputs: HashMap<String, pine_core::InputValue>,
     /// Work bounds for untrusted scripts. See [`ExecutionLimits`].
     pub limits: ExecutionLimits,
+    /// The script's declared `//@version`, for semantics that changed between
+    /// versions: `and`/`or` short-circuit from v6 on and evaluate both
+    /// operands before that.
+    pub version: PineVersion,
     /// Loop iterations run so far on the current bar.
     loop_iterations: u64,
     /// When the current bar started, for the time limit.
@@ -817,6 +821,7 @@ impl<O: PineOutput> Interpreter<O> {
             per_bar_post_advances: Vec::new(),
             inputs: HashMap::new(),
             limits: ExecutionLimits::default(),
+            version: PineVersion::LATEST,
             loop_iterations: 0,
             bar_started: None,
             hline_ids: Vec::new(),
@@ -1516,6 +1521,10 @@ impl<O: PineOutput> Interpreter<O> {
                     // Seed the library with the same built-in namespaces/globals
                     // (e.g. `library`, `math`) so its declaration and body resolve.
                     let mut library_interp = Interpreter::new();
+                    library_interp.version = PineVersion::detect(&source)
+                        .ok()
+                        .flatten()
+                        .unwrap_or(PineVersion::LATEST);
                     for (name, value) in self.snapshot() {
                         library_interp.set_variable(&name, value);
                     }
@@ -1697,13 +1706,15 @@ impl<O: PineOutput> Interpreter<O> {
                 left, op, right, ..
             } => {
                 let left_val = self.eval_expr(left)?;
-                // Pine `and`/`or` are lazy: when the left operand alone decides
-                // the result (false-and / true-or), the right operand is NOT
-                // evaluated — side effects inside it (e.g. stateful ta.* calls)
-                // must not run. The three-valued na results are unchanged:
-                // false absorbs na in `and`, true absorbs na in `or`, and an
-                // na left operand still requires the right operand's value.
-                if matches!(op, BinOp::And | BinOp::Or) {
+                // Since v6 Pine `and`/`or` are lazy: when the left operand
+                // alone decides the result (false-and / true-or), the right
+                // operand is NOT evaluated — side effects inside it (e.g.
+                // stateful ta.* calls) must not run. v5 and older evaluate both
+                // operands on every bar. The three-valued na results are the
+                // same either way: false absorbs na in `and`, true absorbs na
+                // in `or`, and an na left operand still requires the right
+                // operand's value.
+                if self.version >= PineVersion::V6 && matches!(op, BinOp::And | BinOp::Or) {
                     match (op, left_val.to_bool()?) {
                         (BinOp::And, Some(false)) => return Ok(Value::Bool(false)),
                         (BinOp::Or, Some(true)) => return Ok(Value::Bool(true)),
