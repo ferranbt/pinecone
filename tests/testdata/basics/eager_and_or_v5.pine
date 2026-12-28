@@ -1,0 +1,25 @@
+//@version=5
+indicator("basics/eager_and_or_v5")
+// Bars: 10
+// Before v6, `and`/`or` evaluate both operands on every bar, so a stateful
+// call on the right-hand side counts every bar even while the left operand
+// alone decides the result. Here `ta.cum(1)` reaches 10 on the last bar only
+// if it ran on all 10 bars; with v6 laziness it would start counting on bar 6
+// and both results would stay false.
+var int n = 0
+n += 1
+a = n >= 6 and ta.cum(1) >= 10
+o = n < 6 or ta.cum(1) >= 10
+log.info(str.tostring(a) + "|" + str.tostring(o))
+
+// Expected output:
+// false|true
+// false|true
+// false|true
+// false|true
+// false|true
+// false|false
+// false|false
+// false|false
+// false|false
+// true|true
