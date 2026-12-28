@@ -1,0 +1,8 @@
+//@version=6
+indicator("errors/invalid_timeframe")
+// A timeframe string that is not in Pine's "<quantity>[<unit>]" form is an
+// error, not a period that changes on every bar.
+plot(timeframe.change("hourly") ? 1 : 0)
+
+// Expected error:
+// invalid timeframe "hourly"

@@ -101,15 +101,21 @@ pub struct TimeframeError(pub String);
 impl std::str::FromStr for Timeframe {
     type Err = TimeframeError;
 
-    /// Parse a Pine period string (`"5"`, `"60"`, `"1D"`, `"30S"`, `"1W"`).
+    /// Parse a Pine period string (`"5"`, `"60"`, `"1D"`, `"30S"`, `"1W"`). A
+    /// suffix alone (`"D"`, `"W"`, `"M"`) is a multiplier of 1.
     fn from_str(period: &str) -> Result<Self, Self::Err> {
         let bad = || TimeframeError(period.to_string());
         let split = period
             .find(|c: char| !c.is_ascii_digit())
             .unwrap_or(period.len());
         let (count, suffix) = period.split_at(split);
+        let multiplier = if count.is_empty() && !suffix.is_empty() {
+            1
+        } else {
+            count.parse().ok().filter(|&m| m > 0).ok_or_else(bad)?
+        };
         Ok(Self {
-            multiplier: count.parse().ok().filter(|&m| m > 0).ok_or_else(bad)?,
+            multiplier,
             unit: TimeframeUnit::from_suffix(suffix).ok_or_else(bad)?,
         })
     }
@@ -231,6 +237,10 @@ mod tests {
         }
         // Minutes have no suffix, so a bare number is minutes.
         assert!(Timeframe::from_str("5").unwrap().is_minutes());
+        // A bare suffix is one of that unit.
+        for (period, canonical) in [("D", "1D"), ("W", "1W"), ("M", "1M")] {
+            assert_eq!(Timeframe::from_str(period).unwrap().period(), canonical);
+        }
     }
 
     #[test]

@@ -1,0 +1,34 @@
+//@version=6
+indicator("basics/timeframe_change_calendar")
+// Weeks and months follow the calendar in the exchange timezone (issue #207):
+// a week starts on Monday, a month on the 1st, and a bare "W" or "M" is one of
+// that unit. Bar 0 is Monday 2026-01-05 (see `// Data:`), so weeks change on
+// bars 7, 14, 21, ... and months on bars 27 (February) and 55 (March). The first
+// bar is not logged: it trivially starts a period, and PineTS reports it as false.
+
+// Data: daily.csv
+// Timeframe: 1D
+// Bars: 60
+
+week = timeframe.change("1W")
+month = timeframe.change("1M")
+bareUnitDiffers = timeframe.change("W") != week or timeframe.change("M") != month
+if not barstate.isfirst
+    if week
+        log.info("W " + str.tostring(bar_index))
+    if month
+        log.info("M " + str.tostring(bar_index))
+    if bareUnitDiffers
+        log.info("bare unit differs on " + str.tostring(bar_index))
+
+// Expected output:
+// W 7
+// W 14
+// W 21
+// M 27
+// W 28
+// W 35
+// W 42
+// W 49
+// M 55
+// W 56
