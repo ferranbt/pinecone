@@ -6,9 +6,11 @@ pub use signature::{BuiltinSignature, Param, ParamType};
 
 use pine_core::{Color, DefaultPineOutput, PineOutput, SeriesBuffer, MAX_LOOKBACK};
 
-use pine_ast::{Argument, BinOp, Expr, Literal, MethodParam, Program, Stmt, TypeField, UnOp};
+use pine_ast::{
+    walk_expr, Argument, BinOp, Expr, Literal, MethodParam, Program, Stmt, TypeField, UnOp, Visitor,
+};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use thiserror::Error;
 
@@ -36,21 +38,83 @@ impl<O: PineOutput, T: serde::de::DeserializeOwned> FromArg<O> for T {
     }
 }
 
-/// Record `value` as what `name` held on a completed bar, so `name[n]` can reach
-/// it. Entries beyond [`MAX_LOOKBACK`] are dropped.
-///
-/// Takes the history map rather than `&mut self` so callers can hold a borrow of
-/// another interpreter field while recording.
+/// Bind `name` to `var` in `scope`. A name already bound there keeps its
+/// history: a variable is one series across bars however often it is assigned.
+fn rebind<O: PineOutput>(scope: &mut FastMap<String, Variable<O>>, name: String, var: Variable<O>) {
+    match scope.get_mut(&name) {
+        Some(existing) => {
+            existing.value = var.value;
+            existing.is_const = var.is_const;
+            existing.is_var_persistent = var.is_var_persistent;
+        }
+        None => {
+            scope.insert(name, var);
+        }
+    }
+}
+
+/// Whether a binding carries history at all: const bindings (the builtin
+/// namespaces, and user constants) and callables do not, and a value-carrying
+/// object (`time`, …) is committed separately, since its value is computed.
+fn carries_history<O: PineOutput>(var: &Variable<O>) -> bool {
+    !var.is_const
+        && !matches!(
+            var.value,
+            Value::Function { .. }
+                | Value::BuiltinFunction(_)
+                | Value::Type { .. }
+                | Value::Expr(_)
+                | Value::Object { value: Some(_), .. }
+        )
+}
+
+/// The names a program subscripts (`name[n]`), collected once so that only the
+/// value-carrying objects a script actually looks back on are committed.
+struct SubscriptedNames(FastSet<String>);
+
+impl Visitor for SubscriptedNames {
+    fn visit_expr(&mut self, expr: &Expr) {
+        if let Expr::Index { expr: inner, .. } = expr {
+            if let Expr::Variable { name, .. } = inner.as_ref() {
+                self.0.insert(name.clone());
+            }
+        }
+        walk_expr(self, expr);
+    }
+}
+
+/// Record `value` as what `var` held on the bar that just finished, in the
+/// binding's slot of the history arena — allocated on its first commit, so a
+/// binding that is never committed costs nothing there.
 fn push_history<O: PineOutput>(
-    history: &mut FastMap<String, SeriesBuffer<Value<O>>>,
-    name: &str,
+    histories: &mut Vec<SeriesBuffer<Value<O>>>,
+    var: &mut Variable<O>,
     value: Value<O>,
 ) {
-    history
-        .entry(name.to_string())
-        .or_default()
-        .push(value, MAX_LOOKBACK);
+    let id = *var.history.get_or_insert_with(|| {
+        histories.push(SeriesBuffer::default());
+        (histories.len() - 1) as u32
+    });
+    histories[id as usize].push(value, MAX_LOOKBACK);
 }
+
+/// Commit the bar's final value of `var` as history, so `name[1]` reads it on
+/// the next bar. Only for bindings that [`carries_history`].
+fn commit_binding<O: PineOutput>(
+    histories: &mut Vec<SeriesBuffer<Value<O>>>,
+    var: &mut Variable<O>,
+) {
+    let value = match &var.value {
+        // A series commits the number it held, so a lookback reads as a plain value.
+        Value::Series(series) => (*series.current).clone(),
+        other => other.clone(),
+    };
+    push_history(histories, var, value);
+}
+
+/// Interned ids for call-site nodes reached inside a user function start here,
+/// above any id the parser assigns, so the two never collide.
+const NESTED_SITE_BASE: u32 = 1 << 31;
 
 /// Apply a numeric binary operator under Pine's int/float rule (see [`Num`]).
 /// An na operand, a non-numeric operand, or a `None` from `op` (a zero divisor)
@@ -178,13 +242,28 @@ enum LoopControl {
     Continue,
 }
 
-/// Variable storage with const qualifier tracking
-#[derive(Clone)]
+/// Variable storage with const qualifier tracking. Deliberately not `Clone`: a
+/// binding is moved between scopes, never duplicated, and its history lives in
+/// the interpreter's arena rather than here.
 struct Variable<O: PineOutput = DefaultPineOutput> {
     value: Value<O>,
     is_const: bool,
     /// true when declared with `var`/`varip` — this variable survives function call boundaries
     is_var_persistent: bool,
+    /// This binding's slot in [`Interpreter::histories`], once the end-of-bar
+    /// commit has recorded a value for it. `name[n]` reads that slot.
+    history: Option<u32>,
+}
+
+impl<O: PineOutput> Variable<O> {
+    fn new(value: Value<O>, is_const: bool, is_var_persistent: bool) -> Self {
+        Self {
+            value,
+            is_const,
+            is_var_persistent,
+            history: None,
+        }
+    }
 }
 
 /// Represents a time series with an identifier and current value
@@ -212,6 +291,7 @@ pub type ObjectFields<O> = Rc<RefCell<HashMap<String, Value<O>>>>;
 
 /// A map on the evaluation path. Keys are short identifiers (or small ints)
 type FastMap<K, V> = HashMap<K, V, ahash::RandomState>;
+type FastSet<K> = HashSet<K, ahash::RandomState>;
 
 /// Value types in the interpreter
 #[derive(Clone)]
@@ -566,8 +646,8 @@ struct MethodDef {
 }
 
 /// One history-carrying subscript site — `expr[n]` where `expr` is not a plain
-/// variable (a call, arithmetic, …). Mirrors `user_series_history`, keyed by the
-/// `Expr::Index` node's stable id, so `(expr)[n]` matches `v = expr; v[n]`.
+/// variable (a call, arithmetic, …). Mirrors a binding's history, keyed by the
+/// `Expr::Index` node's site id, so `(expr)[n]` matches `v = expr; v[n]`.
 struct SeriesSite<O: PineOutput> {
     /// Past bars, newest first; entry 0 is the previous bar.
     history: SeriesBuffer<Value<O>>,
@@ -615,20 +695,29 @@ pub struct Interpreter<O: PineOutput> {
     imported: HashMap<String, ObjectFields<O>>,
     /// Output storage for plots, labels, logs, etc.
     pub output: O,
-    /// Per-variable history for user-computed series (`var` declarations).
-    /// get(0) = previous bar, get(1) = two bars ago, etc.
-    /// Populated on each `Stmt::Assignment`; supports Pine's `name[n]` lookback.
-    pub user_series_history: FastMap<String, SeriesBuffer<Value<O>>>,
+    /// Every binding's past values, newest first: entry 0 is the previous bar.
+    /// The one place series state grows; each slot is bounded by
+    /// [`MAX_LOOKBACK`]. A [`Variable::history`] indexes into it, and
+    /// [`Self::commit_bar`] appends to it once per bar.
+    histories: Vec<SeriesBuffer<Value<O>>>,
+    /// The value-carrying objects (`time`, `dayofweek`, …) the script looks
+    /// back on, found by scanning the program for `name[n]` before its first
+    /// bar (and on a first subscript at run time, for code the scan cannot
+    /// see). Only these have their bar value computed and committed.
+    lazy_tracked: Vec<String>,
+    /// Whether the program has been scanned for the names it subscripts.
+    scanned: bool,
     /// History for subscripted non-variable series expressions (`ta.sma(..)[1]`,
-    /// `(high+low)[1]`), keyed by the `Expr::Index` node's id — the same
+    /// `(high+low)[1]`), keyed by the `Expr::Index` node's site id — the same
     /// site-keyed pattern as `function_local_state`.
     expr_history: FastMap<u32, SeriesSite<O>>,
-    /// Persistent local state for user-defined functions, keyed by the call
-    /// site's stable lexical id (`Expr::Call::id`). Keying by call site — not
-    /// by function name — means two calls to the same function keep independent
+    /// Persistent locals of user-defined functions — parameters included, so
+    /// `s[1]` inside a body is last bar's argument — keyed by the call site's
+    /// id on its call path (see [`Self::site_id`]). Keying by call site, not by
+    /// function name, means two calls to the same function keep independent
     /// state, mirroring TradingView (e.g. `o[1]` inside a function returns the
-    /// previous bar's value of that call site's local `o`). A `call_id` of 0
-    /// (a call with no stable identity) is not persisted.
+    /// previous bar's value of that call site's local `o`). A site of 0 (a call
+    /// with no stable identity) is not persisted.
     function_local_state: FastMap<u32, FastMap<String, Variable<O>>>,
     /// `var`/`varip` declarations whose initializer already ran, keyed by
     /// (call-site id, name). Pine `var` initializes only the FIRST time
@@ -637,13 +726,13 @@ pub struct Interpreter<O: PineOutput> {
     /// function-local `var` at two call sites initializes independently.
     /// Tracked separately from `variables` so a `var` declaration can shadow a
     /// pre-existing host-injected variable (e.g. `var close = 10`).
-    ///
-    /// The value is the bar it initialized on, so a reassignment can tell that
-    /// there is no previous bar to read back yet.
-    var_decls_initialized: FastMap<(u32, String), u64>,
-    /// Lexical id of the call site currently executing (0 at top level). Scopes
-    /// `var` init-once tracking to the active call site.
-    current_call_id: u32,
+    var_decls_initialized: FastSet<(u32, String)>,
+    /// Site id of the user-function call currently executing (0 at top level).
+    /// Scopes `var` init-once tracking and nested call sites to the call path.
+    current_scope: u32,
+    /// Interned ids for call-site nodes reached inside a user function, keyed
+    /// by (enclosing scope, node id). See [`Self::site_id`].
+    site_ids: FastMap<(u32, u32), u32>,
     /// Counts bars executed. Stateful builtins compare against it to advance
     /// their state at most once per bar, however often their call site runs.
     bar_seq: u64,
@@ -708,11 +797,14 @@ impl<O: PineOutput> Interpreter<O> {
             exports: HashMap::new(),
             imported: HashMap::new(),
             output: O::default(),
-            user_series_history: FastMap::default(),
+            histories: Vec::new(),
+            lazy_tracked: Vec::new(),
+            scanned: false,
             expr_history: FastMap::default(),
             function_local_state: FastMap::default(),
-            var_decls_initialized: FastMap::default(),
-            current_call_id: 0,
+            var_decls_initialized: FastSet::default(),
+            current_scope: 0,
+            site_ids: FastMap::default(),
             bar_seq: 0,
             broker: None,
             broker_factory: Some(Box::new(pine_broker::DefaultBrokerFactory)),
@@ -833,6 +925,15 @@ impl<O: PineOutput> Interpreter<O> {
         }
         self.check_cancel_and_deadline()?;
 
+        if !self.scanned {
+            self.scanned = true;
+            let mut names = SubscriptedNames(FastSet::default());
+            names.visit_program(program);
+            for name in names.0 {
+                self.track_lazy(name);
+            }
+        }
+
         for advance in self.per_bar_advances.clone() {
             advance(self);
         }
@@ -845,32 +946,128 @@ impl<O: PineOutput> Interpreter<O> {
             advance(self);
         }
 
+        self.commit_bar();
+
         // Return a clone of the output
         Ok(self.output.clone())
     }
 
-    /// Get a variable value
-    /// Resolve `name` from the innermost call frame outwards, then the global
-    /// scope.
+    /// Roll the bar's final value of every history-carrying binding into its
+    /// history: the tracked globals and every persisted function frame. Runs
+    /// once at the end of each bar, so `name[1]` is what `name` held when the
+    /// previous bar finished, however many times it was assigned on it.
+    ///
+    /// A value-carrying object (`time`, `dayofweek`, …) computes its value on
+    /// use, so for the ones the script looks back on the bar value is computed
+    /// here and committed, giving them the same lookback as any series.
+    fn commit_bar(&mut self) {
+        for i in 0..self.lazy_tracked.len() {
+            let compute = match self.variables.get(&self.lazy_tracked[i]) {
+                Some(Variable {
+                    value:
+                        Value::Object {
+                            value: Some(compute),
+                            ..
+                        },
+                    ..
+                }) => compute.clone(),
+                _ => continue,
+            };
+            let value = compute(self).unwrap_or(Value::Na);
+            if let Some(var) = self.variables.get_mut(&self.lazy_tracked[i]) {
+                push_history(&mut self.histories, var, value);
+            }
+        }
+        // A linear pass over every global, builtin namespaces included, is
+        // cheaper than looking up only the committable names: measured at
+        // ~0.4 µs/bar less than a tracked-name list on the `simple` bench.
+        for var in self
+            .variables
+            .values_mut()
+            .filter(|var| carries_history(var))
+        {
+            commit_binding(&mut self.histories, var);
+        }
+        for frame in self.function_local_state.values_mut() {
+            for var in frame.values_mut().filter(|var| carries_history(var)) {
+                commit_binding(&mut self.histories, var);
+            }
+        }
+    }
+
+    /// Have the commit record the bar value of `name`, if it is a
+    /// value-carrying object, so `name[n]` can read it.
+    fn track_lazy(&mut self, name: String) {
+        let is_lazy = matches!(
+            self.variables.get(&name),
+            Some(Variable {
+                value: Value::Object { value: Some(_), .. },
+                ..
+            })
+        );
+        if is_lazy && !self.lazy_tracked.contains(&name) {
+            self.lazy_tracked.push(name);
+        }
+    }
+
+    /// What `var` held `n` bars ago (`n >= 1`), or na when its history is not
+    /// that deep.
+    fn lookback(&self, var: &Variable<O>, n: usize) -> Value<O> {
+        var.history
+            .and_then(|id| self.histories[id as usize].get(n - 1).cloned())
+            .unwrap_or(Value::Na)
+    }
+
+    /// Resolve `name` lexically: the executing function's own frame, then the
+    /// global scope. Pine has no closures, so the frames of the functions that
+    /// called the current one are never visible to it.
     fn var(&self, name: &str) -> Option<&Variable<O>> {
         self.frames
-            .iter()
-            .rev()
-            .find_map(|frame| frame.get(name))
+            .last()
+            .and_then(|frame| frame.get(name))
             .or_else(|| self.variables.get(name))
     }
 
     /// Bind `name` in the current scope: the innermost call frame, or the
     /// global scope when no call is in flight.
     fn bind(&mut self, name: String, var: Variable<O>) {
-        match self.frames.last_mut() {
-            Some(frame) => frame.insert(name, var),
-            None => self.variables.insert(name, var),
+        let scope = match self.frames.last_mut() {
+            Some(frame) => frame,
+            None => &mut self.variables,
         };
+        rebind(scope, name, var);
+    }
+
+    /// The identity of call-site node `id` on the current call path. At top
+    /// level it is the node id itself. Inside a user function the same node is
+    /// reached once per call site of that function, so each (scope, node) pair
+    /// is interned to its own id and keeps its own state. Node id 0 (no stable
+    /// identity) stays 0.
+    fn site_id(&mut self, id: u32) -> u32 {
+        if id == 0 || self.current_scope == 0 {
+            return id;
+        }
+        let key = (self.current_scope, id);
+        if let Some(&site) = self.site_ids.get(&key) {
+            return site;
+        }
+        let site = NESTED_SITE_BASE + self.site_ids.len() as u32;
+        self.site_ids.insert(key, site);
+        site
     }
 
     pub fn get_variable(&self, name: &str) -> Option<&Value<O>> {
         self.var(name).map(|var| &var.value)
+    }
+
+    /// What `name` held `n` bars ago (`n >= 1`), as `name[n]` would read it:
+    /// `None` when the name is unbound or its history is not that deep.
+    pub fn variable_lookback(&self, name: &str, n: usize) -> Option<Value<O>> {
+        let var = self.var(name)?;
+        match self.lookback(var, n) {
+            Value::Na => None,
+            value => Some(value),
+        }
     }
 
     /// Whether `name` is a declared user-defined type.
@@ -888,32 +1085,13 @@ impl<O: PineOutput> Interpreter<O> {
 
     /// Set a variable value (useful for loading objects and test setup)
     pub fn set_variable(&mut self, name: &str, value: Value<O>) {
-        self.bind(
-            name.to_string(),
-            Variable {
-                value,
-                is_const: false,
-                is_var_persistent: false,
-            },
-        );
+        self.bind(name.to_string(), Variable::new(value, false, false));
     }
 
-    /// Set a built-in series to its value for a new bar, keeping the outgoing
-    /// value reachable as `name[1]`.
-    ///
-    /// This is how the OHLCV series and their derivations get the same lookback
-    /// as any user variable: history accumulates as bars execute, so `close[1]`
-    /// is na until a second bar has run.
+    /// Set a built-in series to its value for a new bar. Its outgoing value
+    /// stays reachable as `name[1]` like any variable's: the end-of-bar commit
+    /// records it, so `close[1]` is na until a second bar has run.
     pub fn advance_series(&mut self, name: &str, value: Value<O>) {
-        if let Some(existing) = self.var(name) {
-            // Record the number the series held, not the series wrapper, so a
-            // `name[1]` lookback reads as a plain value.
-            let previous = match &existing.value {
-                Value::Series(series) => (*series.current).clone(),
-                other => other.clone(),
-            };
-            push_history(&mut self.user_series_history, name, previous);
-        }
         self.set_variable(name, value);
     }
 
@@ -932,14 +1110,7 @@ impl<O: PineOutput> Interpreter<O> {
 
     /// Set a const variable (cannot be reassigned)
     pub fn set_const_variable(&mut self, name: &str, value: Value<O>) {
-        self.bind(
-            name.to_string(),
-            Variable {
-                value,
-                is_const: true,
-                is_var_persistent: false,
-            },
-        );
+        self.bind(name.to_string(), Variable::new(value, true, false));
     }
 
     /// Register every entry as a const variable — used to load the builtin
@@ -1019,20 +1190,12 @@ impl<O: PineOutput> Interpreter<O> {
                 // function-local `var` at two call sites initializes
                 // independently. Tracked separately from `variables` so a `var`
                 // declaration can shadow a pre-existing host-injected builtin.
-                if is_var_persistent {
-                    let init_key = (self.current_call_id, name.clone());
-                    if self.var_decls_initialized.contains_key(&init_key) {
-                        return Ok(None);
-                    }
-                    self.var_decls_initialized.insert(init_key, self.bar_seq);
-                }
-                // Non-`var` declarations (e.g. `ha_bull_4h = expr`) re-execute on every bar.
-                // Push the previous value to history so `name[1]` lookbacks work, exactly as
-                // the Assignment handler does for `:=` reassignments.
-                if !is_var_persistent {
-                    if let Some(previous) = self.var(name).map(|var| var.value.clone()) {
-                        push_history(&mut self.user_series_history, name, previous);
-                    }
+                if is_var_persistent
+                    && !self
+                        .var_decls_initialized
+                        .insert((self.current_scope, name.clone()))
+                {
+                    return Ok(None);
                 }
                 let value = if let Some(init_expr) = initializer {
                     self.eval_expr(init_expr)?
@@ -1042,70 +1205,27 @@ impl<O: PineOutput> Interpreter<O> {
                 let is_const = matches!(type_qualifier, Some(pine_ast::TypeQualifier::Const));
                 self.bind(
                     name.clone(),
-                    Variable {
-                        value,
-                        is_const,
-                        is_var_persistent,
-                    },
+                    Variable::new(value, is_const, is_var_persistent),
                 );
                 Ok(None)
             }
 
             Stmt::Assignment { target, value } => {
-                // Pine `var`-persistent variables: push their current (previous-bar) value to
-                // history BEFORE evaluating the RHS so that [1] lookback in the expression
-                // sees the correct previous-bar value.  Non-var variables push after eval
-                // (their old value was already pushed by VarDecl, or there is no VarDecl).
-                //
-                // Nothing is pushed on the bar the `var` initialized: there is no
-                // previous bar yet, and inventing one would make `acc[1]` read the
-                // initializer instead of na.
-                if let Expr::Variable { name, .. } = target {
-                    let persisted = self
-                        .var(name)
-                        .filter(|var| var.is_var_persistent)
-                        .map(|var| var.value.clone());
-                    if let Some(previous) = persisted {
-                        let born_this_bar = self
-                            .var_decls_initialized
-                            .get(&(self.current_call_id, name.clone()))
-                            == Some(&self.bar_seq);
-                        if !born_this_bar {
-                            push_history(&mut self.user_series_history, name, previous);
-                        }
-                    }
-                }
-
                 let val = self.eval_expr(value)?;
                 match target {
                     Expr::Variable { name, .. } => {
                         // Preserve the existing variable's flags (const, persistent).
-                        let (is_const, is_var_persistent) = match self
+                        let is_var_persistent = match self
                             .var(name)
-                            .map(|var| (var.is_const, var.is_var_persistent, var.value.clone()))
+                            .map(|var| (var.is_const, var.is_var_persistent))
                         {
-                            Some((true, _, _)) => {
+                            Some((true, _)) => {
                                 return Err(RuntimeError::ConstReassignment(name.clone()))
                             }
-                            Some((false, is_var_persistent, previous)) => {
-                                if !is_var_persistent {
-                                    // Non-var: push current value to history after eval (Pine [n] lookback).
-                                    push_history(&mut self.user_series_history, name, previous);
-                                }
-                                // var-persistent: already pushed before eval above.
-                                (false, is_var_persistent)
-                            }
-                            None => (false, false),
+                            Some((false, is_var_persistent)) => is_var_persistent,
+                            None => false,
                         };
-
-                        self.bind(
-                            name.clone(),
-                            Variable {
-                                value: val,
-                                is_const,
-                                is_var_persistent,
-                            },
-                        );
+                        self.bind(name.clone(), Variable::new(val, false, is_var_persistent));
                         Ok(None)
                     }
                     Expr::MemberAccess { object, member, .. } => {
@@ -1145,19 +1265,8 @@ impl<O: PineOutput> Interpreter<O> {
                 if let Value::Array(arr_ref) = val {
                     let arr = arr_ref.borrow();
                     for (i, name) in names.iter().enumerate() {
-                        // Push current value to history before overwriting (supports [n] lookback).
-                        if let Some(previous) = self.var(name).map(|var| var.value.clone()) {
-                            push_history(&mut self.user_series_history, name, previous);
-                        }
                         let element_val = arr.get(i).cloned().unwrap_or(Value::Na);
-                        self.bind(
-                            name.clone(),
-                            Variable {
-                                value: element_val,
-                                is_const: false,
-                                is_var_persistent: false,
-                            },
-                        );
+                        self.bind(name.clone(), Variable::new(element_val, false, false));
                     }
                     Ok(None)
                 } else {
@@ -1227,14 +1336,7 @@ impl<O: PineOutput> Interpreter<O> {
                 let step = step_val as i64;
 
                 while if down { i >= end } else { i <= end } {
-                    self.bind(
-                        var_name.clone(),
-                        Variable {
-                            value: Value::Int(i),
-                            is_const: false,
-                            is_var_persistent: false,
-                        },
-                    );
+                    self.bind(var_name.clone(), Variable::new(Value::Int(i), false, false));
 
                     let control = self.execute_loop_body(body)?;
                     if control == LoopControl::Break {
@@ -1267,23 +1369,12 @@ impl<O: PineOutput> Interpreter<O> {
                     if let Some(idx_var) = index_var {
                         self.bind(
                             idx_var.clone(),
-                            Variable {
-                                value: Value::Int(index as i64),
-                                is_const: false,
-                                is_var_persistent: false,
-                            },
+                            Variable::new(Value::Int(index as i64), false, false),
                         );
                     }
 
                     // Set item variable
-                    self.bind(
-                        item_var.clone(),
-                        Variable {
-                            value: item.clone(),
-                            is_const: false,
-                            is_var_persistent: false,
-                        },
-                    );
+                    self.bind(item_var.clone(), Variable::new(item.clone(), false, false));
 
                     let control = self.execute_loop_body(body)?;
                     if control == LoopControl::Break {
@@ -1326,11 +1417,7 @@ impl<O: PineOutput> Interpreter<O> {
                 self.user_types.insert(name.clone(), type_value.clone());
                 self.bind(
                     name.clone(),
-                    Variable {
-                        value: type_value.clone(),
-                        is_const: false,
-                        is_var_persistent: false,
-                    },
+                    Variable::new(type_value.clone(), false, false),
                 );
 
                 // If exported, also store in exports
@@ -1367,11 +1454,7 @@ impl<O: PineOutput> Interpreter<O> {
                 };
                 self.bind(
                     name.clone(),
-                    Variable {
-                        value: enum_object.clone(),
-                        is_const: false,
-                        is_var_persistent: false,
-                    },
+                    Variable::new(enum_object.clone(), false, false),
                 );
 
                 // If exported, also store in exports
@@ -1460,14 +1543,7 @@ impl<O: PineOutput> Interpreter<O> {
                     call: None,
                     value: None,
                 };
-                self.bind(
-                    alias.clone(),
-                    Variable {
-                        value: namespace,
-                        is_const: false,
-                        is_var_persistent: false,
-                    },
-                );
+                self.bind(alias.clone(), Variable::new(namespace, false, false));
                 Ok(None)
             }
 
@@ -1527,11 +1603,7 @@ impl<O: PineOutput> Interpreter<O> {
                 };
                 self.bind(
                     name.clone(),
-                    Variable {
-                        value: func_value.clone(),
-                        is_const: false,
-                        is_var_persistent: false,
-                    },
+                    Variable::new(func_value.clone(), false, false),
                 );
 
                 // If exported, also store in exports
@@ -1701,21 +1773,28 @@ impl<O: PineOutput> Interpreter<O> {
                 }
                 let index_val = index_num as usize;
 
-                // A named variable with tracked history looks up
-                // user_series_history: get(0) = previous bar. A tracked
-                // variable with insufficient depth yields na (warm-up). Variables
-                // WITHOUT tracked history (e.g. builtin Series like `close` fed by
-                // the host) fall through to the shared path below.
+                // A named variable reads its committed history: `name[1]` is
+                // what it held when the previous bar finished, na while the
+                // history is not that deep (warm-up). Collections index by
+                // element and a builtin-owned series carries its own lookback,
+                // so both take the shared path below.
                 if index_val > 0 {
                     if let Expr::Variable { name: var_name, .. } = expr.as_ref() {
-                        if let Some(h) = self.user_series_history.get(var_name) {
-                            return Ok(h.get(index_val - 1).cloned().unwrap_or(Value::Na));
-                        }
-                        // A plain non-series value with no history (a user var
-                        // assigned only this bar) indexes as na, not an error.
                         if let Some(var) = self.var(var_name) {
-                            if !matches!(var.value, Value::Series(_) | Value::Array(_)) {
-                                return Ok(Value::Na);
+                            let own_lookback = match &var.value {
+                                Value::Array(_) => true,
+                                Value::Series(series) => series.history.is_some(),
+                                _ => false,
+                            };
+                            if !own_lookback {
+                                let value = self.lookback(var, index_val);
+                                // A value-carrying object the program scan did
+                                // not see subscripted (e.g. inside a library
+                                // function) is committed from this bar on.
+                                if var.history.is_none() {
+                                    self.track_lazy(var_name.clone());
+                                }
+                                return Ok(value);
                             }
                         }
                     }
@@ -1760,10 +1839,11 @@ impl<O: PineOutput> Interpreter<O> {
                     return Ok(current);
                 }
                 let seq = self.bar_seq;
-                let site = self.expr_history.entry(*id).or_insert_with(SeriesSite::new);
+                let key = self.site_id(*id);
+                let site = self.expr_history.entry(key).or_insert_with(SeriesSite::new);
                 if site.bar != seq {
                     // A new bar: last bar's value rolls into history. Bounded to
-                    // MAX_LOOKBACK, exactly like user_series_history, so memory
+                    // MAX_LOOKBACK, exactly like a binding's history, so memory
                     // stays flat over a long run.
                     if let Some(previous) = site.current.take() {
                         site.history.push(previous, MAX_LOOKBACK);
@@ -1809,6 +1889,10 @@ impl<O: PineOutput> Interpreter<O> {
                 id,
                 ..
             } => {
+                // The call's identity on the current call path, which keys
+                // every piece of state this call site owns.
+                let site = self.site_id(*id);
+
                 // Check if this is a method call (object.method())
                 if let Expr::MemberAccess { object, member, .. } = callee.as_ref() {
                     // Try to find a method with this name
@@ -1838,7 +1922,7 @@ impl<O: PineOutput> Interpreter<O> {
                                 &method_def.params,
                                 &method_def.body,
                                 evaluated_args,
-                                *id,
+                                site,
                             );
                         }
                     }
@@ -1859,7 +1943,7 @@ impl<O: PineOutput> Interpreter<O> {
                                 evaluated_args.extend(self.evaluate_arguments(args, None)?);
                                 let call_args =
                                     FunctionCallArgs::new(type_args.clone(), evaluated_args)
-                                        .with_call_id(*id);
+                                        .with_call_id(site);
                                 return (builtin_fn.call)(self, call_args);
                             }
                         }
@@ -1881,13 +1965,13 @@ impl<O: PineOutput> Interpreter<O> {
                     Value::Function { params, body } => {
                         // Thread the call site's lexical id so function-local
                         // state persists per call site, not per function name.
-                        self.call_user_function(&params, &body, args, evaluated_args, *id)
+                        self.call_user_function(&params, &body, args, evaluated_args, site)
                     }
                     Value::BuiltinFunction(builtin_fn) => {
                         // Pass type_args from the parsed call expression, and the
-                        // call node's lexical id for per-call-site builtin state.
+                        // call site's id for per-call-site builtin state.
                         let call_args = FunctionCallArgs::new(type_args.clone(), evaluated_args)
-                            .with_call_id(*id);
+                            .with_call_id(site);
                         (builtin_fn.call)(self, call_args)
                     }
                     // A callable namespace object, like `input(...)` alongside
@@ -1897,7 +1981,7 @@ impl<O: PineOutput> Interpreter<O> {
                         ..
                     } => {
                         let call_args = FunctionCallArgs::new(type_args.clone(), evaluated_args)
-                            .with_call_id(*id);
+                            .with_call_id(site);
                         (builtin.call)(self, call_args)
                     }
                     // Pine's `na` is a keyword that doubles as a function: na(x) → is x na?
@@ -2164,7 +2248,7 @@ impl<O: PineOutput> Interpreter<O> {
         body: &[Stmt],
         arg_exprs: &[Argument],
         args: Vec<EvaluatedArg<O>>,
-        call_id: u32,
+        site: u32,
     ) -> Result<Value<O>, RuntimeError> {
         // Match arguments to parameters: positional ones in order, then named ones by name.
         let mut slots: Vec<Option<(Value<O>, Option<&Expr>)>> = vec![None; params.len()];
@@ -2237,57 +2321,47 @@ impl<O: PineOutput> Interpreter<O> {
                 }
             };
             let is_const = matches!(param.type_qualifier, Some(pine_ast::TypeQualifier::Const));
-            param_bindings.push((
-                param.name.clone(),
-                Variable {
-                    value,
-                    is_const,
-                    is_var_persistent: false,
-                },
-            ));
+            param_bindings.push((param.name.clone(), Variable::new(value, is_const, false)));
         }
 
-        self.run_call_site_body(call_id, param_bindings, body)
+        self.run_call_site_body(site, param_bindings, body)
     }
 
     /// Run a user function or method body as a stateful call site: push a frame
     /// holding this call site's persisted locals with the parameters bound,
-    /// execute the body under the call site's id (scoping `var` init-once), then
-    /// pop the frame and persist it minus the parameters, which are re-bound
-    /// every call. Keying state by call site — not by callable name — keeps two
-    /// call sites of the same function/method independent, matching
-    /// TradingView. A `call_id` of 0 (no stable identity) is not persisted.
+    /// execute the body under the site's id (scoping `var` init-once and nested
+    /// call sites), then pop the frame and persist it. Parameters are rebound
+    /// on every call but keep their binding, so `s[1]` inside the body is the
+    /// previous bar's argument. Keying state by call site — not by callable
+    /// name — keeps two call sites of the same function/method independent,
+    /// matching TradingView. A site of 0 (no stable identity) is not persisted.
     fn run_call_site_body(
         &mut self,
-        call_id: u32,
+        site: u32,
         param_bindings: Vec<(String, Variable<O>)>,
         body: &[Stmt],
     ) -> Result<Value<O>, RuntimeError> {
-        let param_names: Vec<String> = param_bindings.iter().map(|(n, _)| n.clone()).collect();
-        let mut frame = if call_id != 0 {
-            self.function_local_state
-                .remove(&call_id)
-                .unwrap_or_default()
+        let mut frame = if site != 0 {
+            self.function_local_state.remove(&site).unwrap_or_default()
         } else {
             FastMap::default()
         };
-        frame.extend(param_bindings);
+        for (name, var) in param_bindings {
+            rebind(&mut frame, name, var);
+        }
         self.frames.push(frame);
 
         // Restored afterwards to support nested/recursive calls. The frame is
         // popped even on error, so a host that keeps going after a failed bar
         // does not run on inside a stale scope.
-        let prev_call_id = self.current_call_id;
-        self.current_call_id = call_id;
+        let prev_scope = self.current_scope;
+        self.current_scope = site;
         let result = self.run_body(body);
-        self.current_call_id = prev_call_id;
+        self.current_scope = prev_scope;
 
-        let mut frame = self.frames.pop().expect("call frame pushed above");
-        if call_id != 0 {
-            for name in &param_names {
-                frame.remove(name);
-            }
-            self.function_local_state.insert(call_id, frame);
+        let frame = self.frames.pop().expect("call frame pushed above");
+        if site != 0 {
+            self.function_local_state.insert(site, frame);
         }
         result
     }
@@ -2321,7 +2395,7 @@ impl<O: PineOutput> Interpreter<O> {
         params: &[MethodParam],
         body: &[Stmt],
         args: Vec<EvaluatedArg<O>>,
-        call_id: u32,
+        site: u32,
     ) -> Result<Value<O>, RuntimeError> {
         // Resolve parameter bindings (positional, named, and defaults), then run
         // the body as a stateful call site. Defaults are evaluated in the caller
@@ -2353,17 +2427,10 @@ impl<O: PineOutput> Interpreter<O> {
                 Value::Na
             };
 
-            param_bindings.push((
-                param.name.clone(),
-                Variable {
-                    value: param_value,
-                    is_const: false,
-                    is_var_persistent: false,
-                },
-            ));
+            param_bindings.push((param.name.clone(), Variable::new(param_value, false, false)));
         }
 
-        self.run_call_site_body(call_id, param_bindings, body)
+        self.run_call_site_body(site, param_bindings, body)
     }
 
     /// Create a constructor function for a user-defined type

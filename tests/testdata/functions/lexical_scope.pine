@@ -1,0 +1,13 @@
+//@version=6
+indicator("functions/lexical_scope")
+// A function body sees its own locals and then the globals, never the locals
+// of the function that called it (issue #203): `inner` reads the global `k`.
+k = 5
+inner() => k
+outer() =>
+    k = 9
+    inner() + k - k
+log.info(str.tostring(outer()))
+
+// Expected output:
+// 5

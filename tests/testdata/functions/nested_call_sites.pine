@@ -1,0 +1,16 @@
+//@version=6
+indicator("functions/nested_call_sites")
+// State is keyed by the whole call path: `f` is called from one site inside
+// `g`, but `g` is called from two sites, so the `ta.sma` inside `f` runs as two
+// independent instances rather than one shared one.
+// Bars: 3
+f(s) => ta.sma(s, 2)
+g(s) => f(s)
+a = g(close)
+b = g(close * 2)
+log.info(str.tostring(a) + "|" + str.tostring(b))
+
+// Expected output:
+// NaN|NaN
+// 299.5|599
+// 300.5|601

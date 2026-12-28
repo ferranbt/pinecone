@@ -1,0 +1,11 @@
+//@version=6
+indicator("series/builtin_history")
+// `bar_index` and `time` carry history like `close` (issue #203). Logged as
+// differences, since the harnesses number the window's bars differently.
+// Bars: 3
+log.info(str.tostring(bar_index - bar_index[1]) + "|" + str.tostring((time - time[1]) / 1000))
+
+// Expected output:
+// NaN|NaN
+// 1|1
+// 1|1
