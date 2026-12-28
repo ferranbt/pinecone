@@ -73,7 +73,7 @@ impl Num {
         self.combine(
             other,
             |a, b| (b != 0).then(|| a / b),
-            |a, b| (b != 0.0).then(|| a / b),
+            |a, b| (b != 0.0).then_some(a / b),
         )
     }
 
@@ -82,7 +82,7 @@ impl Num {
         self.combine(
             other,
             |a, b| (b != 0).then(|| a % b),
-            |a, b| (b != 0.0).then(|| a % b),
+            |a, b| (b != 0.0).then_some(a % b),
         )
     }
 }
