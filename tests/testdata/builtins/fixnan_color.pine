@@ -1,0 +1,20 @@
+//@version=6
+indicator("builtins/fixnan_color")
+// Bars: 10
+// Skip PineTS: PineTS's fixnan checks values with JavaScript isNaN, so a color
+// always reads as na there and its result stays na; the reference has a color
+// overload that holds the last non-na color.
+color c = fixnan(bar_index % 5 == 3 ? color.red : na)
+log.info(na(c) ? "na" : str.tostring(color.r(c)))
+
+// Expected output:
+// na
+// na
+// na
+// 255
+// 255
+// 255
+// 255
+// 255
+// 255
+// 255

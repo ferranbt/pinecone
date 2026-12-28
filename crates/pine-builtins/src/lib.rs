@@ -141,26 +141,28 @@ impl<O: PineOutput> Nz<O> {
     }
 }
 
-/// fixnan(source) - Replaces NaN values with previous nearest non-NaN value
+/// fixnan(source) - Replaces NaN values with previous nearest non-NaN value;
+/// `na` until the first one.
 #[derive(BuiltinFunction)]
-#[builtin(name = "fixnan")]
+#[builtin(name = "fixnan", stateful)]
 struct Fixnan<O: PineOutput> {
     source: Value<O>,
+    #[state]
+    last: Option<Value<O>>,
 }
 
 impl<O: PineOutput> Fixnan<O> {
-    fn execute(&self, _ctx: &mut Interpreter<O>) -> Result<Value<O>, RuntimeError> {
-        // This is a simplified implementation
-        // A full implementation would need to track previous values across bar evaluations
-        match &self.source {
-            Value::Na => {
-                // Try to get the last non-na value from context
-                // For now, just return 0.0 as a placeholder
-                Ok(Value::Number(0.0))
-            }
-            Value::Number(n) if n.is_nan() => Ok(Value::Number(0.0)),
-            _ => Ok(self.source.clone()),
+    fn execute(&mut self, _ctx: &mut Interpreter<O>) -> Result<Value<O>, RuntimeError> {
+        let is_na = match &self.source {
+            Value::Na => true,
+            Value::Number(n) => n.is_nan(),
+            _ => false,
+        };
+        if is_na {
+            return Ok(self.last.clone().unwrap_or(Value::Na));
         }
+        self.last = Some(self.source.clone());
+        Ok(self.source.clone())
     }
 }
 
@@ -528,25 +530,5 @@ mod tests {
         let args = vec![EvaluatedArg::Positional(Value::Number(5.0))];
         let result = Nz::builtin_fn(&mut ctx, FunctionCallArgs::without_types(args)).unwrap();
         assert_eq!(result, Value::Number(5.0));
-    }
-
-    #[test]
-    fn test_fixnan() {
-        let mut ctx = Interpreter::<DefaultPineOutput>::new();
-
-        // Test na value
-        let args = vec![EvaluatedArg::Positional(Value::Na)];
-        let result = Fixnan::builtin_fn(&mut ctx, FunctionCallArgs::without_types(args)).unwrap();
-        assert_eq!(result, Value::Number(0.0));
-
-        // Test normal value
-        let args = vec![EvaluatedArg::Positional(Value::Number(5.0))];
-        let result = Fixnan::builtin_fn(&mut ctx, FunctionCallArgs::without_types(args)).unwrap();
-        assert_eq!(result, Value::Number(5.0));
-
-        // Test NaN value
-        let args = vec![EvaluatedArg::Positional(Value::Number(f64::NAN))];
-        let result = Fixnan::builtin_fn(&mut ctx, FunctionCallArgs::without_types(args)).unwrap();
-        assert_eq!(result, Value::Number(0.0));
     }
 }

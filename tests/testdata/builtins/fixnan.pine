@@ -1,0 +1,18 @@
+//@version=6
+indicator("builtins/fixnan")
+// Bars: 10
+// na until the first non-na value, then the nearest earlier non-na value.
+float gap = bar_index % 5 == 2 ? close : na
+log.info(str.tostring(fixnan(gap)))
+
+// Expected output:
+// NaN
+// NaN
+// 294
+// 294
+// 294
+// 294
+// 294
+// 299
+// 299
+// 299
