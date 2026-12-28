@@ -1,0 +1,26 @@
+//@version=6
+indicator("ta/ema_na_seeding")
+// An EMA over a series that starts na (issue #204). The na bars are ignored:
+// they neither seed the window nor advance the recursion, so the 3-sample seed
+// completes on the fifth bar, the third non-na sma value.
+//
+// Over the last 8 bars close is 294..301, so sma(close, 3) is na, na, 295..300.
+// Length 3 gives alpha = 0.5, so the arithmetic is exact:
+//   bar 5 seeds with mean(295,296,297) -> 296
+//   bar 6: 0.5*298 + 0.5*296           -> 297
+//   bar 7: 0.5*299 + 0.5*297           -> 298
+//   bar 8: 0.5*300 + 0.5*298           -> 299
+
+// Bars: 8
+
+log.info(str.tostring(ta.ema(ta.sma(close, 3), 3)))
+
+// Expected output:
+// NaN
+// NaN
+// NaN
+// NaN
+// 296
+// 297
+// 298
+// 299
