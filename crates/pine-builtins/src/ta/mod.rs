@@ -66,13 +66,8 @@ pub fn register<O: PineOutput>(
                 else {
                     return Ok(Value::Na);
                 };
-                // `close[1]`: the interpreter keeps built-in series' history by name.
-                let previous_close = ctx
-                    .user_series_history
-                    .get("close")
-                    .and_then(|history| history.get(0))
-                    .and_then(|value| value.as_number().ok())
-                    .filter(|close| close.is_finite());
+                // `close[1]`
+                let previous_close = series_prev(ctx, "close").filter(|close| close.is_finite());
                 // Bare `ta.tr` is `ta.tr(false)`: na until there is a previous close.
                 Ok(previous_close
                     .and_then(|close| volatility::true_range(high, low, Some(close)))
@@ -203,7 +198,7 @@ fn series_now<O: PineOutput>(ctx: &Interpreter<O>, name: &str) -> Option<f64> {
 }
 
 fn series_prev<O: PineOutput>(ctx: &Interpreter<O>, name: &str) -> Option<f64> {
-    ctx.user_series_history.get(name)?.get(0)?.as_number().ok()
+    ctx.variable_lookback(name, 1)?.as_number().ok()
 }
 
 /// The current bar's OHLCV plus the previous bar's `close`/`volume` — everything

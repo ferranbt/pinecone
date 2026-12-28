@@ -1,0 +1,13 @@
+//@version=6
+indicator("functions/param_history")
+// A parameter is a series inside the function: `s[2]` is the argument the call
+// site received two bars ago (issue #203). close + open steps by 2 per bar.
+// Bars: 4
+f(s) => s - s[2]
+log.info(str.tostring(f(close + open)))
+
+// Expected output:
+// NaN
+// NaN
+// 4
+// 4

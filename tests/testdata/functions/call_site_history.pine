@@ -1,0 +1,27 @@
+//@version=6
+indicator("functions/call_site_history")
+// Each call site of a function keeps its own history for its locals, and the
+// builtins inside it keep their own state per call site (issue #203). `a`
+// differences a 5-bar SMA of close (step 1) and `b` a 9-bar SMA of close * 2
+// (step 2); sharing `y` or the `ta.sma` state between the sites would make
+// both read as the first call.
+// Bars: 11
+f(s, n) =>
+    y = ta.sma(s, n)
+    y - y[1]
+a = f(close, 5)
+b = f(close * 2, 9)
+log.info(str.tostring(a) + "|" + str.tostring(b))
+
+// Expected output:
+// NaN|NaN
+// NaN|NaN
+// NaN|NaN
+// NaN|NaN
+// NaN|NaN
+// 1|NaN
+// 1|NaN
+// 1|NaN
+// 1|NaN
+// 1|2
+// 1|2

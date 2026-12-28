@@ -1,0 +1,14 @@
+//@version=6
+indicator("series/reassign_once_per_bar")
+// `x[1]` is what `x` held when the previous bar finished, however many times
+// it was reassigned on the current bar (issue #203). Reading the same bar's
+// pre-reassignment value would give 10 here instead of the one-step close.
+// Bars: 3
+x = close
+x := x + 10
+log.info(str.tostring(x - x[1]))
+
+// Expected output:
+// NaN
+// 1
+// 1
