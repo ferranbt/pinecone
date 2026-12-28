@@ -546,10 +546,11 @@ impl TaMacd {
     }
 }
 
-/// ta.bbw(series, length, mult) - Bollinger Bands Width: `(upper - lower) / basis`.
+/// ta.bbw(series, length, mult) - Bollinger Bands Width:
+/// `(upper - lower) / basis * 100`.
 ///
 /// The bands are `sma(series, length) ± mult * stdev(series, length)`, so the
-/// width reduces to `2 * mult * stdev / basis` (`0` when the basis is `0`).
+/// width reduces to `200 * mult * stdev / basis` (`0` when the basis is `0`).
 #[derive(BuiltinFunction)]
 #[builtin(name = "ta.bbw", stateful)]
 pub struct TaBbw {
@@ -575,7 +576,7 @@ impl TaBbw {
             return Ok(Value::Number(0.0));
         }
         let variance = values.iter().map(|v| (v - basis).powi(2)).sum::<f64>() / length as f64;
-        Ok(Value::Number(2.0 * self.mult * variance.sqrt() / basis))
+        Ok(Value::Number(200.0 * self.mult * variance.sqrt() / basis))
     }
 }
 
