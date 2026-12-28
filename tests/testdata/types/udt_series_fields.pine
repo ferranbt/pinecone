@@ -1,0 +1,22 @@
+//@version=6
+indicator("types/udt_series_fields")
+// Bars: 3
+// A bar series such as `close` goes into a field as the number it holds on
+// that bar, whether through the constructor (by position or by name) or an
+// assignment. A `var` object keeps the value it was built with.
+type Bar
+    float o
+    float c
+var first = Bar.new(close, open)
+b = Bar.new(close, c = open)
+b.o := high
+log.info(str.tostring(first.o) + "|" + str.tostring(first.c) + "|" + str.tostring(b.o) + "|" + str.tostring(b.c))
+log.info(str.tostring(array.sum(array.from(b.o, b.c))))
+
+// Expected output:
+// 299|297|302|297
+// 599
+// 299|297|303|298
+// 601
+// 299|297|304|299
+// 603

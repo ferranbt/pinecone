@@ -532,6 +532,16 @@ impl<O: PineOutput> Builtin<O> {
 }
 
 impl<O: PineOutput> Value<O> {
+    /// The value a collection stores or compares when handed this: a bar
+    /// series such as `close` contributes the number it holds right now, any
+    /// other value is itself.
+    pub fn current(&self) -> Value<O> {
+        match self {
+            Value::Series(series) => (*series.current).clone(),
+            other => other.clone(),
+        }
+    }
+
     /// Extract as f64. Na → NaN (propagates via IEEE 754). Type mismatch → Err.
     /// For external callers (builtins, adapters). Internal operator code uses `to_number`.
     pub fn as_number(&self) -> Result<f64, RuntimeError> {
@@ -1251,7 +1261,7 @@ impl<O: PineOutput> Interpreter<O> {
 
                         if let Value::Object { fields, .. } = obj_value {
                             let mut obj = fields.borrow_mut();
-                            obj.insert(member.clone(), val);
+                            obj.insert(member.clone(), val.current());
                             Ok(None)
                         } else {
                             Err(RuntimeError::TypeError(
@@ -2459,7 +2469,7 @@ impl<O: PineOutput> Interpreter<O> {
                             // Assign to field by position
                             if positional_idx < fields.len() {
                                 let field = &fields[positional_idx];
-                                instance_fields.insert(field.name.clone(), value.clone());
+                                instance_fields.insert(field.name.clone(), value.current());
                                 positional_idx += 1;
                             } else {
                                 return Err(RuntimeError::TypeError(format!(
@@ -2472,7 +2482,7 @@ impl<O: PineOutput> Interpreter<O> {
                         EvaluatedArg::Named { name, value } => {
                             // Find field by name
                             if let Some(field) = fields.iter().find(|f| f.name == *name) {
-                                instance_fields.insert(field.name.clone(), value.clone());
+                                instance_fields.insert(field.name.clone(), value.current());
                             } else {
                                 return Err(RuntimeError::TypeError(format!(
                                     "Type '{}' has no field '{}'",
