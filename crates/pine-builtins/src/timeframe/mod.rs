@@ -1,5 +1,7 @@
+use crate::time::datetime_at;
+use chrono::Datelike;
 use pine_builtin_macro::BuiltinFunction;
-use pine_core::{PineOutput, Timeframe};
+use pine_core::{PineOutput, Timeframe, TimeframeUnit};
 use pine_interpreter::{Interpreter, RuntimeError, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -45,12 +47,16 @@ impl TimeframeFromSeconds {
 
 /// timeframe.change(timeframe) - True on the first bar of each new period of the
 /// given timeframe.
+///
+/// Days, weeks and months follow the calendar in the exchange timezone: a week
+/// starts on Monday and a month on the 1st. Seconds and minutes have a fixed
+/// length and are counted from the epoch.
 #[derive(BuiltinFunction)]
 #[builtin(name = "timeframe.change", stateful)]
 struct TimeframeChange {
     timeframe: String,
     #[state]
-    prev_bucket: Option<i64>,
+    prev_period: Option<i64>,
 }
 
 impl TimeframeChange {
@@ -58,22 +64,51 @@ impl TimeframeChange {
         &mut self,
         ctx: &mut Interpreter<O>,
     ) -> Result<Value<O>, RuntimeError> {
+        let tf: Timeframe = self.timeframe.parse().map_err(|_| {
+            RuntimeError::TypeError(format!("invalid timeframe {:?}", self.timeframe))
+        })?;
         let Some(time) = ctx.current_time else {
             return Ok(Value::Bool(false));
         };
-        let bucket = match self
-            .timeframe
-            .parse::<Timeframe>()
-            .ok()
-            .and_then(|tf| tf.to_millis())
-        {
-            Some(ms) if ms > 0 => time.div_euclid(ms),
-            _ => time,
-        };
-        let changed = self.prev_bucket != Some(bucket);
-        self.prev_bucket = Some(bucket);
+        let period = period_index(time, &exchange_timezone(ctx), &tf).unwrap_or(time);
+        let changed = self.prev_period != Some(period);
+        self.prev_period = Some(period);
         Ok(Value::Bool(changed))
     }
+}
+
+/// The running script's `syminfo.timezone`, or UTC when there is none.
+fn exchange_timezone<O: PineOutput>(ctx: &Interpreter<O>) -> String {
+    let Some(Value::Object { fields, .. }) = ctx.get_variable("syminfo") else {
+        return String::new();
+    };
+    match fields.borrow().get("timezone") {
+        Some(Value::String(tz)) => tz.clone(),
+        _ => String::new(),
+    }
+}
+
+/// Which period of `tf` the instant `ms` (UNIX ms) falls in: an index that
+/// changes exactly when a new period starts. `None` for ticks, which have no
+/// period.
+fn period_index(ms: i64, tz: &str, tf: &Timeframe) -> Option<i64> {
+    let units = match tf.unit {
+        TimeframeUnit::Ticks => return None,
+        TimeframeUnit::Seconds | TimeframeUnit::Minutes => {
+            return Some(ms.div_euclid(tf.to_millis()?));
+        }
+        TimeframeUnit::Daily => i64::from(datetime_at(ms as f64, tz)?.num_days_from_ce()),
+        // Day 1 of the proleptic Gregorian calendar is a Monday, so whole weeks
+        // counted from it all start on Monday.
+        TimeframeUnit::Weekly => {
+            i64::from(datetime_at(ms as f64, tz)?.num_days_from_ce() - 1).div_euclid(7)
+        }
+        TimeframeUnit::Monthly => {
+            let local = datetime_at(ms as f64, tz)?;
+            i64::from(local.year()) * 12 + i64::from(local.month0())
+        }
+    };
+    Some(units.div_euclid(i64::from(tf.multiplier)))
 }
 
 /// Build the `timeframe` namespace object from the host-supplied timeframe.

@@ -123,7 +123,7 @@ fn resolve_offset(tz: &str) -> Option<FixedOffset> {
 /// The instant `millis` (UNIX ms, UTC) as a local datetime in `tz`. `tz` accepts
 /// a UTC offset (`""`, `"UTC"`, `"GMT-5"`, `"UTC+05:30"`) or an IANA name
 /// (`"America/New_York"`); an unrecognised zone falls back to UTC.
-fn datetime_at(millis: f64, tz: &str) -> Option<DateTime<FixedOffset>> {
+pub(crate) fn datetime_at(millis: f64, tz: &str) -> Option<DateTime<FixedOffset>> {
     let utc = DateTime::from_timestamp_millis(millis as i64)?;
     let tz = tz.trim();
     if tz.is_empty() {

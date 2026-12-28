@@ -1,0 +1,17 @@
+//@version=6
+indicator("basics/timeframe_change_day")
+// "D" is one day. The bars are seconds apart within one day, so after the
+// first bar (which trivially starts a period, and which PineTS reports as
+// false) no bar starts a new day.
+// Bars: 5
+day = timeframe.change("D")
+var int n = 0
+n += 1
+if n > 1
+    log.info(str.tostring(day))
+
+// Expected output:
+// false
+// false
+// false
+// false
