@@ -1,0 +1,31 @@
+//@version=6
+indicator("array/series_elements")
+// Bars: 10
+// A bar series such as `close` goes into an array as the number it holds on
+// that bar, so the aggregates see numbers and lookups find them.
+var d = array.new_float()
+array.push(d, close)
+if array.size(d) > 5
+    array.shift(d)
+if barstate.islast
+    // The last five closes: 297..301
+    log.info(str.tostring(array.sum(d)) + "|" + str.tostring(array.avg(d)))
+    log.info(str.tostring(array.indexof(d, close)) + "|" + str.tostring(array.lastindexof(d, close)) + "|" + str.tostring(array.includes(d, high)))
+    // Every other way a value enters an array
+    f = array.new_float(2, close)
+    array.unshift(f, open)
+    array.insert(f, 1, high)
+    array.set(f, 3, low)
+    log.info(str.tostring(array.sum(f)))
+    g = array.from(close, open)
+    array.fill(g, hl2)
+    log.info(str.tostring(array.sum(g)))
+    h = array.new<float>(2, close)
+    log.info(str.tostring(array.sum(h)))
+
+// Expected output:
+// 1495|299
+// 4|4|false
+// 1198
+// 598
+// 602

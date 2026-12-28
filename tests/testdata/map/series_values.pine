@@ -1,0 +1,14 @@
+//@version=6
+indicator("map/series_values")
+// Bars: 1
+// A bar series such as `close` goes into a map as the number it holds on that
+// bar, both as a key and as a value.
+m = map.new<float, float>()
+map.put(m, close, open)
+map.put(m, 1, close)
+log.info(str.tostring(array.sum(map.keys(m))) + "|" + str.tostring(array.sum(map.values(m))))
+log.info(str.tostring(map.contains(m, close)) + "|" + str.tostring(map.get(m, close)) + "|" + str.tostring(map.remove(m, close)) + "|" + str.tostring(map.size(m)))
+
+// Expected output:
+// 302|600
+// true|299|299|1

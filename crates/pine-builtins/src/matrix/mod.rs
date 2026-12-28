@@ -52,11 +52,12 @@ impl<O: PineOutput> MatrixNew<O> {
         }
 
         // Create a matrix filled with the initial value
+        let initial_value = self.initial_value.current();
         let mut matrix_data = Vec::with_capacity(rows);
         for _ in 0..rows {
             let mut row = Vec::with_capacity(columns);
             for _ in 0..columns {
-                row.push(self.initial_value.clone());
+                row.push(initial_value.clone());
             }
             matrix_data.push(row);
         }
@@ -127,7 +128,7 @@ impl<O: PineOutput> MatrixSet<O> {
             return Err(RuntimeError::IndexOutOfBounds(col_idx));
         }
 
-        matrix_ref[row_idx][col_idx] = self.value.clone();
+        matrix_ref[row_idx][col_idx] = self.value.current();
         Ok(Value::Na)
     }
 }
@@ -210,10 +211,11 @@ impl<O: PineOutput> MatrixFill<O> {
             _ => return Err(RuntimeError::TypeError("Expected matrix".to_string())),
         };
 
+        let value = self.value.current();
         let mut matrix_ref = matrix.borrow_mut();
         for row in matrix_ref.iter_mut() {
             for cell in row.iter_mut() {
-                *cell = self.value.clone();
+                *cell = value.clone();
             }
         }
 

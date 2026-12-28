@@ -1,0 +1,16 @@
+//@version=6
+indicator("matrix/series_elements")
+// Bars: 1
+// A bar series such as `close` goes into a matrix as the number it holds on
+// that bar, whichever way it enters.
+m = matrix.new<float>(2, 2, close)
+log.info(str.tostring(array.sum(matrix.row(m, 0))))
+matrix.set(m, 0, 0, open)
+log.info(str.tostring(array.sum(matrix.row(m, 0))))
+matrix.fill(m, hl2)
+log.info(str.tostring(array.sum(matrix.col(m, 1))))
+
+// Expected output:
+// 602
+// 600
+// 598
